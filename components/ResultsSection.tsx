@@ -169,33 +169,33 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
   return (
     <div className="space-y-8 lg:sticky lg:top-8" data-results-section id="results">
       {/* Summary */}
-      <section className="rounded-ds-lg bg-tile p-6 text-on-tile">
+      <section className="glow-rim p-6" data-lit={delta !== null ? '' : undefined}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[17px] text-on-tile-muted">Estimated take-home pay</p>
+          <p className="glow-dim text-[17px]">Estimated take-home pay</p>
           <ChangeBadge delta={delta} onTile />
         </div>
         <RollingNumber
           value={takeHome}
-          className="mt-1 block font-display text-[44px] font-semibold tracking-[-0.005em] tabular-nums sm:text-[56px]"
+          className="mt-1 block font-display text-[44px] font-medium tracking-[-0.02em] tabular-nums sm:text-[56px]"
         />
-        <p className="mt-2 text-[17px] text-on-tile-muted tabular-nums">About {formatMoney(takeHome / 12)} a month</p>
-        <div className={`mt-6 grid border-t border-white/15 pt-4 ${ca ? 'grid-cols-3' : 'grid-cols-2'}`}>
+        <p className="glow-dim mt-2 text-[17px] tabular-nums">About {formatMoney(takeHome / 12)} a month</p>
+        <div className={`mt-6 grid border-t border-white/10 pt-4 ${ca ? 'grid-cols-3' : 'grid-cols-2'}`}>
           <div>
-            <p className="text-[14px] text-on-tile-muted">{federalLabel}</p>
+            <p className="glow-dim text-[14px]">{federalLabel}</p>
             <p className="mt-0.5 text-[21px] font-semibold tabular-nums">{formatMoney(Math.abs(results.netIncomeTax))}</p>
           </div>
           {ca && (
-            <div className="border-l border-white/15 pl-3">
-              <p className="text-[14px] text-on-tile-muted">California</p>
+            <div className="border-l border-white/10 pl-3">
+              <p className="glow-dim text-[14px]">California</p>
               <p className="mt-0.5 text-[21px] font-semibold tabular-nums">{formatMoney(results.stateIncomeTax)}</p>
             </div>
           )}
-          <div className={`border-l border-white/15 ${ca ? 'pl-3' : 'pl-4'}`}>
-            <p className="text-[14px] text-on-tile-muted">Effective rate</p>
+          <div className={`border-l border-white/10 ${ca ? 'pl-3' : 'pl-4'}`}>
+            <p className="glow-dim text-[14px]">Effective rate</p>
             <p className="mt-0.5 text-[21px] font-semibold tabular-nums">{formatPercentage(results.effectiveRate)}</p>
           </div>
         </div>
-        <p className="mt-4 text-[14px] leading-[1.43] text-on-tile-muted">After income tax, payroll tax{ca ? ', SDI' : ''} and what you set aside for retirement and health accounts.</p>
+        <p className="glow-dim mt-4 text-[14px] leading-[1.43]">After income tax, payroll tax{ca ? ', SDI' : ''} and what you set aside for retirement and health accounts.</p>
       </section>
 
       {/* Breakdown */}

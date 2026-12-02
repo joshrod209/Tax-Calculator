@@ -69,10 +69,10 @@ struct SummaryCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Estimated Take-Home Pay")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Color.onTileMuted)
+                    .foregroundStyle(Color.glowDim)
                 Text(formatMoney(result.takeHomePay))
-                    .font(.system(size: heroSize, weight: .semibold))
-                    .tracking(-0.28)
+                    .font(.system(size: heroSize, weight: .medium))
+                    .tracking(-0.9)
                     .monospacedDigit()
                     .minimumScaleFactor(0.5)
                     .lineLimit(1)
@@ -86,7 +86,7 @@ struct SummaryCard: View {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
                 ForEach(stats, id: \.id) { stat in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(stat.label).font(.caption).foregroundStyle(Color.onTileMuted)
+                        Text(stat.label).font(.caption).foregroundStyle(Color.glowDim)
                         Text(stat.value)
                             .font(.title3.weight(.semibold)).monospacedDigit()
                             .lineLimit(1).minimumScaleFactor(0.6)
@@ -94,15 +94,15 @@ struct SummaryCard: View {
                     }
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .accessibilityElement(children: .combine)
                 }
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.glowInk)
         .padding(22)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .glowRim(22)
         .animation(.snappy, value: result.takeHomePay)
     }
 }

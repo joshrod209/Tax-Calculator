@@ -336,7 +336,7 @@ export function ChangeBadge({ delta, onTile = false }: { delta: number | null; o
   const shown = delta !== null
   const up = (delta ?? 0) > 0
   const tone = onTile
-    ? 'bg-white/15 text-on-tile'
+    ? up ? 'bg-white/10 glow-success' : 'bg-white/10 text-[#f4f4f7]'
     : up ? 'bg-positive/10 text-positive' : 'bg-fill/15 text-label'
   return (
     <span

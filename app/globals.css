@@ -154,3 +154,65 @@ input[type=number] {
   outline: 2px solid rgb(var(--focus));
   outline-offset: 2px;
 }
+
+/*
+ * TRIAL: Glowline (glowline-ui skill) on the take-home tile only.
+ * Dark glass lit by one slowly rotating spectrum rim plus a blurred bloom.
+ * The bloom brightens (data-lit) while the change badge shows, so the light
+ * marks "your take-home just changed". Rotation stops under reduced motion.
+ */
+@property --glow-angle {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 0deg;
+}
+.glow-rim {
+  --spec: #ff9a3c, #ff4d8d, #b36bff, #5b8cff, #36e3ff, #ffd86b, #ff9a3c;
+  --glass: linear-gradient(160deg, #16161f, #0a0a10);
+  position: relative;
+  isolation: isolate;
+  border-radius: var(--r, 22px);
+  color: #f4f4f7;
+  animation: glow-spin 7s linear infinite;
+}
+.glow-rim::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: -1;
+  border: 1.5px solid transparent;
+  background: var(--glass) padding-box, conic-gradient(from var(--glow-angle), var(--spec)) border-box;
+}
+.glow-rim::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: inherit;
+  z-index: -2;
+  background: conic-gradient(from var(--glow-angle), var(--spec));
+  filter: blur(18px);
+  opacity: var(--glow, 0.45);
+  transition: opacity 0.4s;
+}
+.glow-rim[data-lit] {
+  --glow: 0.8;
+}
+/* #8a8a99: the skill's dim #7d7d8c is 4.4:1 on the lighter end of the glass */
+.glow-dim {
+  color: #8a8a99;
+}
+.glow-success {
+  color: #7dffc4;
+  text-shadow: 0 0 10px rgba(54, 227, 255, 0.55);
+}
+@keyframes glow-spin {
+  to {
+    --glow-angle: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glow-rim {
+    animation: none;
+  }
+}

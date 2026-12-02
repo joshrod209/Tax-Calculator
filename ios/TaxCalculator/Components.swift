@@ -447,3 +447,43 @@ struct ChangeBadge: View {
         }
     }
 }
+
+// MARK: - TRIAL: Glowline (glowline-ui skill) on the take-home card only
+
+extension Color {
+    init(hex: String) {
+        var value: UInt64 = 0
+        Scanner(string: hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))).scanHexInt64(&value)
+        self.init(red: Double((value >> 16) & 0xff) / 255, green: Double((value >> 8) & 0xff) / 255, blue: Double(value & 0xff) / 255)
+    }
+    /// Glowline ink on the dark glass (16:1)
+    static let glowInk = Color(hex: "f4f4f7")
+    /// #8a8a99: the skill's dim #7d7d8c is 4.4:1 on the lighter end of the glass
+    static let glowDim = Color(hex: "8a8a99")
+}
+
+let glowSpec: [Color] = ["ff9a3c", "ff4d8d", "b36bff", "5b8cff", "36e3ff", "ffd86b", "ff9a3c"].map { Color(hex: $0) }
+
+/// Dark glass lit by one slowly rotating spectrum rim plus a soft bloom. The angle comes
+/// from time (AngularGradient angles don't animate reliably) and freezes under Reduce Motion.
+struct GlowRim: ViewModifier {
+    var radius: CGFloat = 22
+    var glow: Double = 0.45
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        TimelineView(.animation(paused: reduceMotion)) { tl in
+            let deg = reduceMotion ? 0 : tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 7) / 7 * 360
+            let grad = AngularGradient(colors: glowSpec, center: .center, angle: .degrees(deg))
+            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            content
+                .background(shape.fill(LinearGradient(colors: [Color(hex: "16161f"), Color(hex: "0a0a10")], startPoint: .topLeading, endPoint: .bottomTrailing)))
+                .overlay(shape.strokeBorder(grad, lineWidth: 1.5))
+                .background(shape.fill(grad).padding(6).blur(radius: 18).opacity(glow))
+        }
+    }
+}
+
+extension View {
+    func glowRim(_ radius: CGFloat = 22, glow: Double = 0.45) -> some View { modifier(GlowRim(radius: radius, glow: glow)) }
+}
