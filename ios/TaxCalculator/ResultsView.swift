@@ -38,6 +38,14 @@ struct ResultsView: View {
                         )
                     }
                     SavingsTipsCard(result: result, iraMarkedNonDeductible: model.inputs.isNonDeductibleIRA)
+
+                    // Results and IRA suggestions read like advice, so say plainly what they are
+                    Text("These are estimates based on published IRS\(model.inputs.state == .CA ? " and FTB" : "") figures, not tax or financial advice. Your actual tax and IRA limits depend on your full return, so check with a tax professional before acting on them.")
+                        .font(.footnote)
+                        .foregroundStyle(Color.glowDim)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
                 }
                 .padding()
             } else {
