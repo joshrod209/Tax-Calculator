@@ -48,51 +48,61 @@ struct ResultsView: View {
 
 struct SummaryCard: View {
     let result: TaxCalculationResult
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// Scales with Dynamic Type, so the number never ends up smaller than its label
+    @ScaledMetric(relativeTo: .largeTitle) private var heroSize: CGFloat = 44
+
+    private var stats: [(label: String, value: String, id: String)] {
+        var s: [(String, String, String)] = [
+            (result.netIncomeTax < 0 ? "Federal Refund" : "Federal Tax Owed", formatMoney(abs(result.netIncomeTax)), "totalTax"),
+            ("Effective Tax Rate", formatPercentage(result.effectiveRate), "effectiveRate")
+        ]
+        if result.stateTax != nil {
+            s.append(("California Income Tax", formatMoney(result.stateIncomeTax), "stateIncomeTax"))
+            s.append(("CA SDI", formatMoney(result.statePayrollTax), "statePayrollTax"))
+        }
+        return s.map { (label: $0.0, value: $0.1, id: $0.2) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Estimated Take-Home Pay")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(.white.opacity(0.8))
                 Text(formatMoney(result.takeHomePay))
-                    .font(.system(size: 44, weight: .bold, design: .rounded))
+                    .font(.system(size: heroSize, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                    .minimumScaleFactor(0.6)
+                    .minimumScaleFactor(0.5)
                     .lineLimit(1)
                     .contentTransition(.numericText())
                     .accessibilityIdentifier("takeHomePay")
             }
-            HStack(spacing: 12) {
-                stat("Effective Tax Rate", formatPercentage(result.effectiveRate), id: "effectiveRate")
-                stat(result.netIncomeTax < 0 ? "Federal Refund" : "Federal Tax Owed",
-                     formatMoney(abs(result.netIncomeTax)), id: "totalTax")
-            }
-            if result.stateTax != nil {
-                HStack(spacing: 12) {
-                    stat("California Income Tax", formatMoney(result.stateIncomeTax), id: "stateIncomeTax")
-                    stat("CA SDI", formatMoney(result.statePayrollTax), id: "statePayrollTax")
+            // Two tiles per row normally; one per row at accessibility text sizes
+            let columns = typeSize.isAccessibilitySize
+                ? [GridItem(.flexible())]
+                : [GridItem(.flexible(), spacing: 12), GridItem(.flexible())]
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
+                ForEach(stats, id: \.id) { stat in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(stat.label).font(.caption).foregroundStyle(.white.opacity(0.8))
+                        Text(stat.value)
+                            .font(.title3.bold()).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                            .accessibilityIdentifier(stat.id)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .accessibilityElement(children: .combine)
                 }
             }
         }
         .foregroundStyle(.white)
         .padding(22)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            LinearGradient(colors: [.brand, Color(red: 0.29, green: 0.20, blue: 0.62)], startPoint: .topLeading, endPoint: .bottomTrailing),
-            in: RoundedRectangle(cornerRadius: 24, style: .continuous)
-        )
+        .background(Color.brand, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .animation(.snappy, value: result.takeHomePay)
-    }
-
-    private func stat(_ label: String, _ value: String, id: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(.white.opacity(0.75))
-            Text(value).font(.title3.bold()).monospacedDigit().accessibilityIdentifier(id)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
@@ -102,11 +112,15 @@ struct BreakdownCard: View {
     let breakdown: [TaxBracketBreakdown]
     @State private var showBrackets = false
 
+    private var hasCredits: Bool { result.dependentCredit > 0 || result.refundableChildCredit > 0 }
+
     var body: some View {
         Card(title: "Calculation Breakdown", systemImage: "list.bullet.rectangle") {
             VStack(spacing: 10) {
                 AmountRow(label: "Gross Income", value: formatMoney(result.grossIncome))
-                AmountRow(label: "Pre-Tax Deductions", value: "−" + formatMoney(result.totalDeductions))
+                if result.totalDeductions > 0 {
+                    AmountRow(label: "Pre-Tax Deductions", value: "−" + formatMoney(result.totalDeductions))
+                }
                 AmountRow(label: "Standard Deduction", value: "−" + formatMoney(result.standardDeduction))
                 if result.seniorDeduction > 0 {
                     AmountRow(label: "Senior Deduction (65+)", value: "−" + formatMoney(result.seniorDeduction))
@@ -128,14 +142,16 @@ struct BreakdownCard: View {
             }
 
             VStack(spacing: 10) {
-                AmountRow(label: "Marginal Tax Bracket", value: result.bracketInfo.rateName, valueColor: .indigo)
-                AmountRow(label: "Federal Tax", value: formatMoney(result.taxBeforeCredits))
+                AmountRow(label: "Marginal Tax Bracket", value: result.bracketInfo.rateName)
+                if hasCredits {
+                    AmountRow(label: "Tax Before Credits", value: formatMoney(result.taxBeforeCredits))
+                }
                 if result.dependentCredit > 0 {
-                    AmountRow(label: "Child & Dependent Credits", value: "−" + formatMoney(result.dependentCredit), valueColor: .green)
+                    AmountRow(label: "Child & Dependent Credits", value: "−" + formatMoney(result.dependentCredit), valueColor: .positive)
                         .accessibilityIdentifier("dependentCredit")
                 }
                 if result.refundableChildCredit > 0 {
-                    AmountRow(label: "Refundable Child Credit", value: "−" + formatMoney(result.refundableChildCredit), valueColor: .green)
+                    AmountRow(label: "Refundable Child Credit", value: "−" + formatMoney(result.refundableChildCredit), valueColor: .positive)
                         .accessibilityIdentifier("refundableChildCredit")
                 }
                 Divider()
@@ -143,7 +159,7 @@ struct BreakdownCard: View {
                     label: result.netIncomeTax < 0 ? "Income Tax Refund" : "Income Tax Owed",
                     value: formatMoney(abs(result.netIncomeTax)),
                     emphasized: true,
-                    valueColor: result.netIncomeTax < 0 ? .green : .primary
+                    valueColor: result.netIncomeTax < 0 ? .positive : .primary
                 )
             }
             .padding(14)
@@ -167,10 +183,10 @@ struct BreakdownCard: View {
                     AmountRow(label: "California Taxable Income", value: formatMoney(ca.taxableIncome))
                     AmountRow(label: "California Tax (\(formatPercentage(ca.marginalRate)) bracket)", value: formatMoney(ca.taxBeforeCredits))
                     if ca.exemptionCredits > 0 {
-                        AmountRow(label: "Exemption Credits", value: "−" + formatMoney(ca.exemptionCredits), valueColor: .green)
+                        AmountRow(label: "Exemption Credits", value: "−" + formatMoney(ca.exemptionCredits), valueColor: .positive)
                     }
                     if ca.rentersCredit > 0 {
-                        AmountRow(label: "Renter's Credit", value: "−" + formatMoney(ca.rentersCredit), valueColor: .green)
+                        AmountRow(label: "Renter's Credit", value: "−" + formatMoney(ca.rentersCredit), valueColor: .positive)
                     }
                     if ca.surtax > 0 {
                         AmountRow(label: "Behavioral Health Tax (1% over $1M)", value: formatMoney(ca.surtax))
@@ -197,7 +213,7 @@ struct BreakdownCard: View {
                             HStack(alignment: .firstTextBaseline) {
                                 Text("\(b.ratePercent)%")
                                     .fontWeight(.semibold)
-                                    .foregroundStyle(b.isActive ? .indigo : .primary)
+                                    .foregroundStyle(b.isActive ? Color.brandText : .primary)
                                     .frame(width: 44, alignment: .leading)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(formatMoney(b.incomeInBracket)).monospacedDigit()
@@ -235,11 +251,11 @@ struct IRACard: View {
     let isSpouse: Bool
 
     private var rec: IRAContributionRecommendations { recommendation.recommendations }
-    private var tint: Color { isSpouse ? .purple : .indigo }
+    private var tint: Color { .brandText }
 
     var body: some View {
         Card(title: title, systemImage: "info.circle") {
-            if !isSpouse || contribution > 0 {
+            if contribution > 0 {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(isSpouse ? "Spouse Deductible Amount" : "Your Deductible Amount")
                         .font(.subheadline.weight(.semibold))
@@ -248,6 +264,15 @@ struct IRACard: View {
                         .foregroundStyle(tint)
                     status
                         .font(.caption)
+                }
+            } else if !isSpouse {
+                // Nothing entered yet: say what's possible instead of "$0, fully deductible"
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(eligibilitySummary)
+                        .font(.subheadline.weight(.semibold))
+                    Text("Enter a contribution on the Calculator tab to see your deduction.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -267,8 +292,8 @@ struct IRACard: View {
             }
 
             if info.isNonDeductible && !rec.rothEligible && rec.globalLimit > 0 {
-                Callout(tint: .blue) {
-                    Text("Consider a Backdoor Roth IRA").font(.caption.weight(.semibold)).foregroundStyle(.blue)
+                Callout(tint: .gray) {
+                    Text("Consider a Backdoor Roth IRA").font(.caption.weight(.semibold))
                     Text("Traditional IRA contributions aren't deductible and direct Roth contributions aren't allowed at this income.")
                         .font(.caption)
                     Text("1. Contribute \(formatMoney(rec.globalLimit)) to a non-deductible Traditional IRA\n2. Convert it to a Roth IRA right away\n3. Future growth is tax-free")
@@ -280,15 +305,21 @@ struct IRACard: View {
         }
     }
 
+    private var eligibilitySummary: String {
+        if info.isNonDeductible { return "A Traditional IRA isn't deductible at your income" }
+        if info.isPartiallyDeductible { return "A Traditional IRA is partly deductible at your income" }
+        return "You can deduct up to \(formatMoney(info.maxContribution)) in a Traditional IRA"
+    }
+
     @ViewBuilder private var status: some View {
         if markedNonDeductible {
-            Text("Non-deductible contribution (marked by you)").foregroundStyle(.blue)
+            Text("Non-deductible contribution (marked by you)").foregroundStyle(.secondary)
         } else if info.isFullyDeductible {
-            Label("Fully deductible", systemImage: "checkmark").foregroundStyle(.green)
+            Label("Fully deductible", systemImage: "checkmark").foregroundStyle(Color.positive)
         } else if info.isPartiallyDeductible {
-            Label("Partially deductible", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+            Label("Partially deductible", systemImage: "exclamationmark.triangle").foregroundStyle(Color.caution)
         } else if info.isNonDeductible {
-            Label("Not deductible", systemImage: "xmark").foregroundStyle(.red)
+            Label("Not deductible", systemImage: "xmark").foregroundStyle(Color.negative)
         }
     }
 }
@@ -302,16 +333,16 @@ struct SavingsTipsCard: View {
     var body: some View {
         let showIRA = has(result.potentialSavingsIRA) && !iraMarkedNonDeductible
         if has(result.potentialSavings401k) || has(result.potentialSavingsMax401k) || showIRA {
-            Card(title: "Tax Bracket & Savings Tips", systemImage: "chart.line.uptrend.xyaxis") {
+            Card(title: "Ways to Lower Your Tax", systemImage: "chart.line.uptrend.xyaxis") {
                 if let s = result.potentialSavings401k, has(s) {
                     Callout(tint: .green) {
-                        Text("Increase 401(k) by \(formatMoney(s.additional401k))").fontWeight(.semibold).foregroundStyle(.green)
+                        Text("Increase 401(k) by \(formatMoney(s.additional401k))").fontWeight(.semibold).foregroundStyle(Color.positive)
                         Text("Save about \(formatMoney(s.taxSavings)) in taxes").font(.caption)
                     }
                 }
                 if let s = result.potentialSavingsMax401k, has(s) {
-                    Callout(tint: .mint) {
-                        Text("Maximize Your 401(k)").fontWeight(.semibold).foregroundStyle(.teal)
+                    Callout(tint: .green) {
+                        Text("Maximize Your 401(k)").fontWeight(.semibold).foregroundStyle(Color.positive)
                         Text("**Remaining space:** \(formatMoney(result.maxAdditional401k)) of \(formatMoney(result.retirementLimit))").font(.caption)
                         Text("**Current contribution:** \(formatMoney(result.retirementContributions))").font(.caption)
                         Text("Contributing the remaining \(formatMoney(result.maxAdditional401k)) could save about **\(formatMoney(s.taxSavings))** this year.").font(.caption)
@@ -319,7 +350,7 @@ struct SavingsTipsCard: View {
                 }
                 if showIRA, let s = result.potentialSavingsIRA {
                     Callout(tint: .green) {
-                        Text("Increase IRA by \(formatMoney(s.additionalIRA))").fontWeight(.semibold).foregroundStyle(.green)
+                        Text("Increase IRA by \(formatMoney(s.additionalIRA))").fontWeight(.semibold).foregroundStyle(Color.positive)
                         Text("Save about \(formatMoney(s.taxSavings)) in taxes").font(.caption)
                     }
                 }

@@ -27,25 +27,25 @@ struct InputFormView: View {
                 }
                 .accessibilityIdentifier("state")
                 if model.inputs.state == .CA {
-                    Toggle("I rent my home (renter's credit)", isOn: $model.inputs.isRenter)
+                    Toggle("I Rent My Home (Renter's Credit)", isOn: $model.inputs.isRenter)
                 }
 
                 CurrencyField(title: "Gross Annual Income", value: $model.inputs.grossIncome, accessibilityID: "grossIncome")
 
-                Toggle("Age 50 or older", isOn: $model.inputs.isAge50Plus)
-                Toggle("Age 65 or older", isOn: $model.inputs.isAge65Plus)
+                Toggle("Age 50 or Older", isOn: $model.inputs.isAge50Plus)
+                Toggle("Age 65 or Older", isOn: $model.inputs.isAge65Plus)
             }
 
             if model.isJoint {
                 Section {
                     CurrencyField(
-                        title: "Spouse's share of income",
+                        title: "Spouse's Share of Income",
                         value: $model.inputs.spouseWages,
                         caption: "Part of the gross income your spouse earns",
                         accessibilityID: "spouseWages"
                     )
-                    Toggle("Spouse is 50 or older", isOn: $model.inputs.isSpouseAge50Plus)
-                    Toggle("Spouse is 65 or older", isOn: $model.inputs.isSpouseAge65Plus)
+                    Toggle("Spouse Is 50 or Older", isOn: $model.inputs.isSpouseAge50Plus)
+                    Toggle("Spouse Is 65 or Older", isOn: $model.inputs.isSpouseAge65Plus)
                 } header: {
                     Text("Spouse")
                 } footer: {
@@ -54,14 +54,10 @@ struct InputFormView: View {
             }
 
             Section {
-                Stepper(value: $model.inputs.numChildren, in: 0...20) {
-                    LabeledContent("Children under 17", value: "\(model.inputs.numChildren)")
-                }
-                .accessibilityIdentifier("numChildren")
-                Stepper(value: $model.inputs.numOtherDependents, in: 0...20) {
-                    LabeledContent("Other dependents", value: "\(model.inputs.numOtherDependents)")
-                }
-                .accessibilityIdentifier("numOtherDependents")
+                CountStepper(title: "Children Under 17", value: $model.inputs.numChildren)
+                    .accessibilityIdentifier("numChildren")
+                CountStepper(title: "Other Dependents", value: $model.inputs.numOtherDependents)
+                    .accessibilityIdentifier("numOtherDependents")
             } header: {
                 Text("Dependents")
             } footer: {
@@ -69,9 +65,9 @@ struct InputFormView: View {
             }
 
             Section {
-                Toggle("You're covered by a workplace plan", isOn: $model.inputs.isCoveredByEmployerPlan)
+                Toggle("You're Covered by a Workplace Plan", isOn: $model.inputs.isCoveredByEmployerPlan)
                 if model.isJoint {
-                    Toggle("Spouse is covered by a workplace plan", isOn: $model.inputs.isSpouseCoveredByEmployerPlan)
+                    Toggle("Spouse Is Covered by a Workplace Plan", isOn: $model.inputs.isSpouseCoveredByEmployerPlan)
                 }
                 CurrencyField(
                     title: "401(k) / 403(b)",
@@ -101,7 +97,7 @@ struct InputFormView: View {
                     accessibilityID: "iraContributions"
                 )
                 if model.inputs.iraContributions > 0 {
-                    Toggle("Non-deductible (e.g. backdoor Roth)", isOn: $model.inputs.isNonDeductibleIRA)
+                    Toggle("Non-Deductible (Backdoor Roth)", isOn: $model.inputs.isNonDeductibleIRA)
                 }
                 if model.isJoint {
                     CurrencyField(
@@ -111,7 +107,7 @@ struct InputFormView: View {
                         accessibilityID: "spouseIraContributions"
                     )
                     if model.inputs.spouseIraContributions > 0 {
-                        Toggle("Spouse's is non-deductible", isOn: $model.inputs.isSpouseNonDeductibleIRA)
+                        Toggle("Spouse's IRA Is Non-Deductible", isOn: $model.inputs.isSpouseNonDeductibleIRA)
                     }
                 }
             } header: {
