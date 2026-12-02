@@ -1,7 +1,9 @@
 import SwiftUI
 import TaxEngine
 
-/// Dollar amount field that updates its binding on every keystroke, so results stay live.
+/// Dollar amount field that updates its binding on every keypad press, so results stay live.
+/// Tapping it opens the Glowline keypad (no system keyboard); while it's being edited the
+/// amount sits in a lit glass chip.
 /// With `limit`, an entry above it is capped there: the field shakes once, the phone gives a
 /// warning haptic and a note says why, so the number never changes silently.
 struct CurrencyField: View {
@@ -16,9 +18,13 @@ struct CurrencyField: View {
     @State private var text = ""
     @State private var capped = false
     @State private var shakes = 0
-    @FocusState private var isFocused: Bool
+    @State private var caretOn = true
+    @Environment(KeypadController.self) private var keypad
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var fieldID: String { accessibilityID ?? title }
+    private var isActive: Bool { keypad.activeID == fieldID }
 
     private static let formatter: NumberFormatter = {
         let f = NumberFormatter()
@@ -38,19 +44,8 @@ struct CurrencyField: View {
             rowLayout {
                 Text(title)
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 12) }
-                HStack(spacing: 2) {
-                    Text("$").foregroundStyle(.secondary)
-                    TextField("0", text: $text)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                        .focused($isFocused)
-                        .frame(minWidth: 90)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .accessibilityIdentifier(accessibilityID ?? title)
-                        .accessibilityLabel(title)
-                }
-                .font(.body.monospacedDigit())
-                .modifier(ShakeEffect(shakes: CGFloat(shakes)))
+                amount
+                    .modifier(ShakeEffect(shakes: CGFloat(shakes)))
             }
             if capped, let limit {
                 Text(capMessage ?? "Capped at the \(formatMoney(limit)) limit")
@@ -65,29 +60,87 @@ struct CurrencyField: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { isFocused = true }
+        .onTapGesture(perform: activate)
+        .id(fieldID)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityValue(value == 0 ? "empty" : formatMoney(value))
+        .accessibilityHint(isActive ? "Editing with the number pad" : "Opens the number pad")
+        .accessibilityIdentifier(fieldID)
+        .accessibilityAction { activate() }
         .onAppear { text = Self.display(value) }
         .sensoryFeedback(.warning, trigger: shakes)
         .onChange(of: text) { _, newText in
             let parsed = Self.parse(newText)
             if let limit, parsed > limit {
                 capped = true
-                text = Self.display(limit)
+                text = isActive ? Self.raw(limit) : Self.display(limit)
                 if value != limit { value = limit }
+                if isActive { keypad.show(Self.raw(limit)) }
                 if reduceMotion { shakes += 1 } else { withAnimation(.linear(duration: 0.32)) { shakes += 1 } }
                 AccessibilityNotification.Announcement(capMessage ?? "Capped at the \(formatMoney(limit)) limit").post()
                 return
             }
             if parsed != value { value = parsed }
+            if isActive { keypad.show(newText) }
         }
         .onChange(of: value) { _, newValue in
             // Value changed from outside (slider, reset, a lower limit)
-            if Self.parse(text) != newValue { text = Self.display(newValue) }
+            if Self.parse(text) != newValue { text = isActive ? Self.raw(newValue) : Self.display(newValue) }
             if capped, let limit, newValue < limit { capped = false }
         }
-        .onChange(of: isFocused) { _, focused in
-            if !focused { text = Self.display(value) }
+        .onChange(of: isActive) { _, active in
+            text = active ? Self.raw(value) : Self.display(value)
+            caretOn = true
         }
+    }
+
+    /// The amount: plain text at rest, a lit glass chip with a caret while editing
+    @ViewBuilder private var amount: some View {
+        let shown = text.isEmpty ? "0" : text
+        HStack(spacing: 2) {
+            Text("$").foregroundStyle(isActive ? Color.glowDim : .secondary)
+            Text(shown)
+                .foregroundStyle(isActive ? Color.glowInk : (text.isEmpty ? Color.secondary.opacity(0.6) : .primary))
+                .contentTransition(.numericText())
+            if isActive {
+                Capsule().fill(Color(hex: "36e3ff"))
+                    .frame(width: 2, height: 20)
+                    .opacity(caretOn ? 1 : 0)
+                    .onAppear {
+                        guard !reduceMotion else { return }
+                        withAnimation(.easeInOut(duration: 0.55).repeatForever()) { caretOn = false }
+                    }
+            }
+        }
+        .font(.body.monospacedDigit())
+        .lineLimit(1)
+        .frame(minWidth: 90, alignment: .trailing)
+        .padding(.horizontal, isActive ? 10 : 0)
+        .padding(.vertical, isActive ? 6 : 0)
+        .modifier(ActiveGlow(active: isActive))
+    }
+
+    private func activate() {
+        keypad.activate(id: fieldID, title: title, display: Self.raw(value)) { key in apply(key) }
+    }
+
+    private func apply(_ key: KeypadKey) {
+        var t = text.filter { $0.isNumber || $0 == "." }
+        switch key {
+        case .digit(let d):
+            if let dot = t.firstIndex(of: "."), t.distance(from: dot, to: t.endIndex) > 2 { return } // cents only
+            if t == "0" { t = "" }
+            guard t.filter(\.isNumber).count < 9 else { return }
+            t.append(String(d))
+        case .dot:
+            if !t.contains(".") { t = t.isEmpty ? "0." : t + "." }
+        case .delete:
+            if !t.isEmpty { t.removeLast() }
+        case .clear:
+            t = ""
+        }
+        text = t
     }
 
     static func parse(_ text: String) -> Double {
@@ -97,6 +150,186 @@ struct CurrencyField: View {
 
     static func display(_ value: Double) -> String {
         value == 0 ? "" : (formatter.string(from: NSNumber(value: value)) ?? "")
+    }
+
+    /// Unformatted for editing: "80000", "1250.5"
+    static func raw(_ value: Double) -> String {
+        guard value != 0 else { return "" }
+        return value.rounded() == value ? String(Int(value)) : String(value)
+    }
+}
+
+/// Lit glass chip around the amount being edited
+private struct ActiveGlow: ViewModifier {
+    let active: Bool
+    func body(content: Content) -> some View {
+        if active { content.glowRim(12, glow: 0.4) } else { content }
+    }
+}
+
+// MARK: - Glowline keypad (replaces the system keyboard on amount fields)
+
+enum KeypadKey: Hashable {
+    case digit(Int), dot, delete, clear
+}
+
+/// Which amount field the keypad is editing. One field at a time; the field hands over a
+/// closure that applies each key to its own text.
+@Observable
+final class KeypadController {
+    private(set) var activeID: String?
+    private(set) var title = ""
+    /// What the field shows while editing, echoed in the keypad header so the amount stays
+    /// visible even when the keypad covers the field (large text sizes)
+    private(set) var display = ""
+    @ObservationIgnored private var handler: ((KeypadKey) -> Void)?
+
+    func activate(id: String, title: String, display: String, handler: @escaping (KeypadKey) -> Void) {
+        self.handler = handler
+        self.title = title
+        self.display = display
+        activeID = id
+    }
+
+    func send(_ key: KeypadKey) { handler?(key) }
+
+    func show(_ text: String) { display = text }
+
+    func dismiss() {
+        activeID = nil
+        handler = nil
+    }
+}
+
+/// Dark-glass number pad lit by one rotating spectrum rim. Keys light their own rim and
+/// bloom while pressed, with a soft haptic tap. Hold delete to clear the amount.
+struct GlowKeypad: View {
+    @Environment(KeypadController.self) private var keypad
+    @State private var taps = 0
+    @State private var clears = 0
+
+    private let rows: [[KeypadKey]] = [
+        [.digit(1), .digit(2), .digit(3)],
+        [.digit(4), .digit(5), .digit(6)],
+        [.digit(7), .digit(8), .digit(9)],
+        [.dot, .digit(0), .delete],
+    ]
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(keypad.title)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Color.glowDim)
+                        .lineLimit(1)
+                    Text("$" + (keypad.display.isEmpty ? "0" : keypad.display))
+                        .font(.title3.weight(.medium)).monospacedDigit()
+                        .foregroundStyle(Color.glowInk)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .contentTransition(.numericText())
+                }
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 8)
+                Button("Done") { keypad.dismiss() }
+                    .buttonStyle(GlowPillStyle())
+                    .accessibilityHint("Closes the number pad")
+            }
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                ForEach(rows, id: \.self) { row in
+                    GridRow {
+                        ForEach(row, id: \.self) { key in
+                            keyButton(key)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .glowRim(26)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 4)
+        .environment(\.colorScheme, .dark)
+        // Keys are already large targets; past this size the pad would cover the whole form
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .sensoryFeedback(.impact(flexibility: .soft, intensity: 0.55), trigger: taps)
+        .sensoryFeedback(.impact(weight: .medium), trigger: clears)
+    }
+
+    @ViewBuilder private func keyButton(_ key: KeypadKey) -> some View {
+        let button = Button {
+            keypad.send(key)
+            taps += 1
+        } label: {
+            switch key {
+            case .digit(let d): Text("\(d)")
+            case .dot: Text(".")
+            case .delete: Image(systemName: "delete.left").font(.title3.weight(.medium))
+            case .clear: EmptyView()
+            }
+        }
+        .buttonStyle(GlowKeyStyle())
+
+        switch key {
+        case .digit(let d):
+            button.accessibilityLabel("\(d)")
+        case .dot:
+            button.accessibilityLabel("Decimal point")
+        case .delete:
+            button
+                .accessibilityLabel("Delete")
+                .accessibilityHint("Hold to clear the amount")
+                .accessibilityAction(named: "Clear amount") { keypad.send(.clear); clears += 1 }
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+                        keypad.send(.clear)
+                        clears += 1
+                    }
+                )
+        case .clear:
+            EmptyView()
+        }
+    }
+}
+
+/// A glass key: hairline edge at rest; spectrum edge, bloom and a springy press while held
+struct GlowKeyStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let pressed = configuration.isPressed
+        let spectrum = AngularGradient(colors: glowSpec, center: .center)
+        configuration.label
+            .font(.title2.weight(.medium))
+            .foregroundStyle(Color.glowInk)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(shape.fill(Color.white.opacity(pressed ? 0.10 : 0.05)))
+            .overlay(
+                shape.strokeBorder(
+                    pressed ? AnyShapeStyle(spectrum) : AnyShapeStyle(Color.white.opacity(0.08)),
+                    lineWidth: pressed ? 1.5 : 1
+                )
+            )
+            .background(shape.fill(spectrum).blur(radius: 12).opacity(pressed ? 0.55 : 0))
+            .scaleEffect(pressed && !reduceMotion ? 0.95 : 1)
+            .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.6), value: pressed)
+            .contentShape(shape)
+    }
+}
+
+/// Small pill with a static spectrum edge (the keypad's Done)
+struct GlowPillStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.glowInk)
+            .padding(.horizontal, 18)
+            .frame(minHeight: 36)
+            .background(Capsule().fill(Color.white.opacity(configuration.isPressed ? 0.16 : 0.08)))
+            .overlay(Capsule().strokeBorder(AngularGradient(colors: glowSpec, center: .center), lineWidth: 1.2))
+            .padding(.vertical, 4) // 44pt touch target
+            .contentShape(Capsule())
     }
 }
 

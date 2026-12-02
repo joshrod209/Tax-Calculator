@@ -3,12 +3,14 @@ import TaxEngine
 
 struct InputFormView: View {
     @Environment(CalculatorModel.self) private var model
+    @Environment(KeypadController.self) private var keypad
 
     var body: some View {
         @Bindable var model = model
         let year = model.inputs.year
         let data = model.yearData
 
+        ScrollViewReader { proxy in
         Form {
             Section("Basics") {
                 Picker("Tax Year", selection: $model.inputs.year) {
@@ -256,11 +258,16 @@ struct InputFormView: View {
             }
 
             Section {
-                Button("Reset All Fields", role: .destructive) { model.reset() }
+                Button("Reset All Fields", role: .destructive) { keypad.dismiss(); model.reset() }
             } footer: {
                 Text("Estimates federal\(model.inputs.state == .CA ? " and California" : "") income tax and payroll tax, using IRS\(model.inputs.state == .CA ? " and FTB" : "") figures for \(String(year.rawValue)). Not tax advice.")
             }
         }
-        .scrollDismissesKeyboard(.interactively)
+        // Keep the field being edited in view above the keypad
+        .onChange(of: keypad.activeID) { _, id in
+            guard let id else { return }
+            withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo(id, anchor: .center) }
+        }
+        }
     }
 }

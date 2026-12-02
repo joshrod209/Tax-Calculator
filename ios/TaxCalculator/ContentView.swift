@@ -5,6 +5,7 @@ struct ContentView: View {
     enum Tab: Hashable { case inputs, results }
 
     @Environment(CalculatorModel.self) private var model
+    @State private var keypad = KeypadController()
     @State private var tab: Tab = {
         #if DEBUG
         // Screenshot helper: `-initialTab results`
@@ -19,18 +20,20 @@ struct ContentView: View {
                 InputFormView()
                     .navigationTitle("Calculator")
                     .safeAreaInset(edge: .bottom) {
-                        if let result = model.result {
-                            LiveSummaryBar(result: result) { tab = .results }
-                        }
-                    }
-                    .toolbar {
-                        ToolbarItemGroup(placement: .keyboard) {
-                            Spacer()
-                            Button("Done") {
-                                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                        VStack(spacing: 10) {
+                            if let result = model.result {
+                                LiveSummaryBar(result: result) { keypad.dismiss(); tab = .results }
+                            }
+                            // The Glowline keypad stands in for the system keyboard on amount fields
+                            if keypad.activeID != nil {
+                                GlowKeypad()
+                                    .transition(.move(edge: .bottom).combined(with: .opacity))
                             }
                         }
+                        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: keypad.activeID == nil)
                     }
+                    // The keypad takes the tab bar's place while it's up
+                    .toolbar(keypad.activeID == nil ? .visible : .hidden, for: .tabBar)
             }
             .tabItem { Label("Calculator", systemImage: "square.and.pencil") }
             .tag(Tab.inputs)
@@ -43,6 +46,8 @@ struct ContentView: View {
             .tag(Tab.results)
         }
         .tint(Color.action)
+        .environment(keypad)
+        .onChange(of: tab) { _, _ in keypad.dismiss() }
     }
 }
 
