@@ -69,19 +69,39 @@ struct InputFormView: View {
                 if model.isJoint {
                     Toggle("Spouse Is Covered by a Workplace Plan", isOn: $model.inputs.isSpouseCoveredByEmployerPlan)
                 }
-                CurrencyField(
-                    title: "401(k) / 403(b)",
-                    value: $model.inputs.retirementContributions,
-                    caption: "\(String(year.rawValue)) limit \(formatMoney(model.retirementLimit))",
-                    accessibilityID: "retirementContributions"
-                )
-                if model.isJoint && model.inputs.isSpouseCoveredByEmployerPlan {
+                VStack(spacing: 10) {
                     CurrencyField(
-                        title: "Spouse 401(k) / 403(b)",
-                        value: $model.inputs.spouseRetirementContributions,
-                        caption: "Limit \(formatMoney(model.spouseRetirementLimit))",
-                        accessibilityID: "spouseRetirementContributions"
+                        title: "401(k) / 403(b)",
+                        value: $model.inputs.retirementContributions,
+                        caption: "\(String(year.rawValue)) limit \(formatMoney(model.retirementLimit))",
+                        accessibilityID: "retirementContributions",
+                        limit: model.retirementLimit
                     )
+                    ContributionSlider(
+                        title: "401(k) / 403(b)",
+                        value: $model.inputs.retirementContributions,
+                        limit: model.retirementLimit,
+                        step: 100,
+                        stops: model.bracketStops(current: model.inputs.retirementContributions, limit: model.retirementLimit)
+                    )
+                }
+                if model.isJoint && model.inputs.isSpouseCoveredByEmployerPlan {
+                    VStack(spacing: 10) {
+                        CurrencyField(
+                            title: "Spouse 401(k) / 403(b)",
+                            value: $model.inputs.spouseRetirementContributions,
+                            caption: "Limit \(formatMoney(model.spouseRetirementLimit))",
+                            accessibilityID: "spouseRetirementContributions",
+                            limit: model.spouseRetirementLimit
+                        )
+                        ContributionSlider(
+                            title: "Spouse 401(k) / 403(b)",
+                            value: $model.inputs.spouseRetirementContributions,
+                            limit: model.spouseRetirementLimit,
+                            step: 100,
+                            stops: model.bracketStops(current: model.inputs.spouseRetirementContributions, limit: model.spouseRetirementLimit)
+                        )
+                    }
                 }
             } header: {
                 Text("Workplace Retirement")
@@ -90,22 +110,48 @@ struct InputFormView: View {
             }
 
             Section {
-                CurrencyField(
-                    title: "Your Traditional IRA",
-                    value: $model.inputs.iraContributions,
-                    caption: "Limit \(formatMoney(model.iraLimit))",
-                    accessibilityID: "iraContributions"
-                )
+                VStack(spacing: 10) {
+                    CurrencyField(
+                        title: "Your Traditional IRA",
+                        value: $model.inputs.iraContributions,
+                        caption: "Limit \(formatMoney(model.iraLimit))",
+                        accessibilityID: "iraContributions",
+                        limit: model.iraLimit
+                    )
+                    ContributionSlider(
+                        title: "Traditional IRA",
+                        value: $model.inputs.iraContributions,
+                        limit: model.iraLimit,
+                        step: 50,
+                        stops: model.bracketStops(
+                            current: model.inputs.iraContributions, limit: model.iraLimit,
+                            eligible: !model.inputs.isNonDeductibleIRA && (model.result?.iraDeductionInfo.isFullyDeductible ?? false)
+                        )
+                    )
+                }
                 if model.inputs.iraContributions > 0 {
                     Toggle("Non-Deductible (Backdoor Roth)", isOn: $model.inputs.isNonDeductibleIRA)
                 }
                 if model.isJoint {
-                    CurrencyField(
-                        title: "Spouse Traditional IRA",
-                        value: $model.inputs.spouseIraContributions,
-                        caption: "Limit \(formatMoney(model.spouseIRALimit))",
-                        accessibilityID: "spouseIraContributions"
-                    )
+                    VStack(spacing: 10) {
+                        CurrencyField(
+                            title: "Spouse Traditional IRA",
+                            value: $model.inputs.spouseIraContributions,
+                            caption: "Limit \(formatMoney(model.spouseIRALimit))",
+                            accessibilityID: "spouseIraContributions",
+                            limit: model.spouseIRALimit
+                        )
+                        ContributionSlider(
+                            title: "Spouse Traditional IRA",
+                            value: $model.inputs.spouseIraContributions,
+                            limit: model.spouseIRALimit,
+                            step: 50,
+                            stops: model.bracketStops(
+                                current: model.inputs.spouseIraContributions, limit: model.spouseIRALimit,
+                                eligible: !model.inputs.isSpouseNonDeductibleIRA && (model.result?.spouseIraDeductionInfo?.isFullyDeductible ?? false)
+                            )
+                        )
+                    }
                     if model.inputs.spouseIraContributions > 0 {
                         Toggle("Spouse's IRA Is Non-Deductible", isOn: $model.inputs.isSpouseNonDeductibleIRA)
                     }
@@ -127,18 +173,29 @@ struct InputFormView: View {
                     Text("Family").tag(HSACoverageType.family)
                 }
                 if model.inputs.hsaCoverageType != .none {
-                    CurrencyField(
-                        title: "HSA Contributions",
-                        value: $model.inputs.hsaContributions,
-                        caption: "Limit \(formatMoney(model.hsaLimit))",
-                        accessibilityID: "hsaContributions"
-                    )
+                    VStack(spacing: 10) {
+                        CurrencyField(
+                            title: "HSA Contributions",
+                            value: $model.inputs.hsaContributions,
+                            caption: "Limit \(formatMoney(model.hsaLimit))",
+                            accessibilityID: "hsaContributions",
+                            limit: model.hsaLimit
+                        )
+                        ContributionSlider(
+                            title: "HSA",
+                            value: $model.inputs.hsaContributions,
+                            limit: model.hsaLimit,
+                            step: 50,
+                            stops: model.bracketStops(current: model.inputs.hsaContributions, limit: model.hsaLimit)
+                        )
+                    }
                 }
                 CurrencyField(
                     title: "FSA Contributions",
                     value: $model.inputs.fsaContributions,
                     caption: "Limit \(formatMoney(data.fsaLimit))",
-                    accessibilityID: "fsaContributions"
+                    accessibilityID: "fsaContributions",
+                    limit: data.fsaLimit
                 )
                 CurrencyField(
                     title: "Health Insurance Premiums",
@@ -158,7 +215,8 @@ struct InputFormView: View {
                     title: "Educator Expenses",
                     value: $model.inputs.educatorExpenses,
                     caption: "Up to \(formatMoney(data.educatorExpensesLimit)) for K–12 teachers",
-                    accessibilityID: "educatorExpenses"
+                    accessibilityID: "educatorExpenses",
+                    limit: data.educatorExpensesLimit
                 )
             }
 

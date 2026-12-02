@@ -1,7 +1,8 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Info, Minus, Plus } from 'lucide-react'
+import { formatMoney } from '@/lib/utils'
 
 /* Inset grouped list section: small header above, rounded group, optional footer below. */
 export function Group({
@@ -95,7 +96,18 @@ export function ValueRow({
   )
 }
 
-/* Dollar amount entry row with the value right-aligned. */
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+export interface SliderStop {
+  value: number
+  label: string
+}
+
+/* Dollar amount entry row with the value right-aligned.
+ * With `max`, an entry above the limit is capped there: the field shakes once and a
+ * message says why, so the number never changes silently.
+ * With `slider`, a contribution slider sits under the field in the same list row. */
 export function MoneyRow({
   label,
   detail,
@@ -103,7 +115,9 @@ export function MoneyRow({
   value,
   onChange,
   max,
+  capMessage,
   onFocus,
+  slider,
 }: {
   label: string
   detail?: React.ReactNode
@@ -111,28 +125,226 @@ export function MoneyRow({
   value: number
   onChange: (value: number) => void
   max?: number
+  /** Shown when an entry is capped; defaults to "Capped at the $X limit" */
+  capMessage?: string
   onFocus?: () => void
+  slider?: { stops?: SliderStop[]; step?: number }
 }) {
   const id = useId()
+  const fieldRef = useRef<HTMLDivElement>(null)
+  const [capped, setCapped] = useState(false)
+
+  // The limit can drop (age toggles, filing status); clear the note once the value fits
+  useEffect(() => {
+    if (capped && (max === undefined || value < max)) setCapped(false)
+  }, [value, max, capped])
+
+  const handleChange = (raw: number) => {
+    if (max !== undefined && raw > max) {
+      onChange(max)
+      setCapped(true)
+      if (!prefersReducedMotion()) {
+        fieldRef.current?.animate(
+          [
+            { transform: 'translateX(0)' },
+            { transform: 'translateX(-5px)' },
+            { transform: 'translateX(5px)' },
+            { transform: 'translateX(-3px)' },
+            { transform: 'translateX(3px)' },
+            { transform: 'translateX(0)' },
+          ],
+          { duration: 320, easing: 'ease-out' }
+        )
+      }
+      return
+    }
+    setCapped(false)
+    onChange(raw)
+  }
+
   return (
-    <div className={rowClass}>
-      <RowLabel label={label} detail={detail} help={help} htmlFor={id} />
-      <div className="flex shrink-0 items-center rounded-ds-sm bg-fill/10 px-2.5 focus-within:ring-2 focus-within:ring-focus">
-        <span className="text-[17px] text-tertiary" aria-hidden>$</span>
+    <div>
+      <div className={rowClass}>
+        <RowLabel label={label} detail={detail} help={help} htmlFor={id} />
+        <div ref={fieldRef} className="flex shrink-0 items-center rounded-ds-sm bg-fill/10 px-2.5 focus-within:ring-2 focus-within:ring-focus">
+          <span className="text-[17px] text-tertiary" aria-hidden>$</span>
+          <input
+            id={id}
+            type="number"
+            inputMode="decimal"
+            min={0}
+            max={max}
+            placeholder="0"
+            value={value || ''}
+            onFocus={onFocus}
+            onChange={e => handleChange(Math.max(0, parseFloat(e.target.value) || 0))}
+            aria-describedby={capped ? `${id}-cap` : undefined}
+            className="h-9 w-28 bg-transparent pl-1 text-right text-[17px] tabular-nums text-label placeholder:text-tertiary focus:outline-none sm:w-32"
+          />
+        </div>
+      </div>
+      <p id={`${id}-cap`} role="status" className={capped ? 'px-[17px] pb-2.5 -mt-1 text-right text-[14px] leading-[1.43] text-warning' : 'sr-only'}>
+        {capped ? (capMessage ?? `Capped at the ${formatMoney(max ?? 0)} limit`) : ''}
+      </p>
+      {slider && max !== undefined && max > 0 && (
+        <ContributionSlider
+          label={label}
+          value={value}
+          max={max}
+          step={slider.step ?? 100}
+          stops={slider.stops ?? []}
+          onChange={v => { setCapped(false); onChange(v) }}
+        />
+      )}
+    </div>
+  )
+}
+
+/* Drag to try amounts. Snaps to $0, the limit and any stop (e.g. the amount that
+ * drops taxable income into a lower bracket), so those points are easy to land on. */
+function ContributionSlider({
+  label,
+  value,
+  max,
+  step,
+  stops,
+  onChange,
+}: {
+  label: string
+  value: number
+  max: number
+  step: number
+  stops: SliderStop[]
+  onChange: (value: number) => void
+}) {
+  const snapRange = max * 0.025
+  const visibleStops = stops.filter(st => st.value > 0 && st.value < max)
+  const pct = (v: number) => `${Math.min(100, Math.max(0, (v / max) * 100))}%`
+
+  const handle = (raw: number) => {
+    let v = raw
+    for (const target of [0, max, ...visibleStops.map(st => st.value)]) {
+      if (Math.abs(raw - target) <= snapRange) { v = target; break }
+    }
+    onChange(Math.round(v))
+  }
+
+  // Hide an end label when a stop's label would collide with it
+  const nearStart = visibleStops.some(st => st.value / max < 0.18)
+  const nearEnd = visibleStops.some(st => st.value / max > 0.82)
+
+  return (
+    <div className="px-[17px] pb-3">
+      <div className="relative h-8">
+        {/* track, fill and stop ticks are drawn under the transparent native range input */}
+        <div className="absolute inset-x-[14px] top-1/2 h-1 -translate-y-1/2 rounded-full bg-fill/20">
+          <div className="h-full rounded-full bg-accent transition-[width] duration-100" style={{ width: pct(value) }} />
+          {visibleStops.map(st => (
+            <span
+              key={st.label}
+              aria-hidden
+              className="absolute top-1/2 h-3 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-label/60"
+              style={{ left: pct(st.value) }}
+            />
+          ))}
+        </div>
         <input
-          id={id}
-          type="number"
-          inputMode="decimal"
+          type="range"
           min={0}
           max={max}
-          placeholder="0"
-          value={value || ''}
-          onFocus={onFocus}
-          onChange={e => onChange(parseFloat(e.target.value) || 0)}
-          className="h-9 w-28 bg-transparent pl-1 text-right text-[17px] tabular-nums text-label placeholder:text-tertiary focus:outline-none sm:w-32"
+          step={step}
+          value={Math.min(value, max)}
+          onChange={e => handle(parseFloat(e.target.value))}
+          aria-label={`${label} amount`}
+          aria-valuetext={formatMoney(value)}
+          className="range-input absolute inset-0 w-full"
         />
       </div>
+      <div className="relative mx-[14px] h-4 text-[12px] leading-4 text-secondary" aria-hidden>
+        {!nearStart && <span className="absolute left-0 -translate-x-1/2">$0</span>}
+        {visibleStops.map(st => (
+          <span key={st.label} className="absolute -translate-x-1/2 whitespace-nowrap font-semibold text-label" style={{ left: pct(st.value) }}>
+            {st.label}
+          </span>
+        ))}
+        {!nearEnd && <span className="absolute right-0 translate-x-1/2">Max</span>}
+      </div>
     </div>
+  )
+}
+
+/* Digits roll to their new value (from the Odometer Stepper moment). Screen readers
+ * get the plain formatted value. */
+export function RollingNumber({ value, className = '' }: { value: number; className?: string }) {
+  const text = formatMoney(value)
+  const chars = text.split('')
+  return (
+    <span className={className}>
+      <span className="sr-only">{text}</span>
+      <span aria-hidden className="inline-flex overflow-hidden leading-[1.1]">
+        {chars.map((ch, i) => {
+          const key = chars.length - i // keep columns stable from the right as the length changes
+          if (!/\d/.test(ch)) return <span key={`s${key}`} className="inline-block h-[1.1em]">{ch}</span>
+          const d = Number(ch)
+          return (
+            <span key={`d${key}`} className="inline-block h-[1.1em] overflow-hidden">
+              <span
+                className="flex flex-col transition-transform duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
+                style={{ transform: `translateY(-${d * 1.1}em)` }}
+              >
+                {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => <span key={n} className="h-[1.1em]">{n}</span>)}
+              </span>
+            </span>
+          )
+        })}
+      </span>
+    </span>
+  )
+}
+
+/* Tracks a burst of edits: the change since the burst began, cleared ~2 s after the
+ * last edit. `announcement` updates once per burst for a polite live region. */
+export function useChangeBurst(value: number | null, settleMs = 2200) {
+  const prev = useRef(value)
+  const base = useRef<number | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout>>()
+  const [delta, setDelta] = useState<number | null>(null)
+  const [settled, setSettled] = useState<{ delta: number; at: number } | null>(null)
+
+  useEffect(() => {
+    if (value === null || prev.current === null) { prev.current = value; return }
+    if (value === prev.current) return
+    if (base.current === null) base.current = prev.current
+    prev.current = value
+    const d = value - base.current
+    setDelta(Math.abs(d) < 0.5 ? null : d)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => {
+      if (Math.abs(d) >= 0.5) setSettled({ delta: d, at: Date.now() })
+      base.current = null
+      setDelta(null)
+    }, settleMs)
+  }, [value, settleMs])
+
+  useEffect(() => () => clearTimeout(timer.current), [])
+  return { delta, settled }
+}
+
+/* "+$1,650" / "−$220" chip for the change in take-home pay. Arrow and sign carry the
+ * meaning, not color alone. */
+export function ChangeBadge({ delta, onTile = false }: { delta: number | null; onTile?: boolean }) {
+  const shown = delta !== null
+  const up = (delta ?? 0) > 0
+  const tone = onTile
+    ? 'bg-white/15 text-on-tile'
+    : up ? 'bg-positive/10 text-positive' : 'bg-fill/15 text-label'
+  return (
+    <span
+      aria-hidden
+      className={`inline-flex items-center rounded-full px-2 text-[14px] font-semibold tabular-nums leading-6 transition-opacity duration-200 ${tone} ${shown ? 'opacity-100' : 'opacity-0'}`}
+    >
+      {shown && <>{up ? '↑ +' : '↓ −'}{formatMoney(Math.abs(delta!))}</>}
+    </span>
   )
 }
 

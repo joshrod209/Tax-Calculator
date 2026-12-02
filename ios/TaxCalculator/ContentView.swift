@@ -65,7 +65,13 @@ struct LiveSummaryBar: View {
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 16) {
-                stat("Take-Home", formatMoney(result.takeHomePay), id: "summaryTakeHome")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Take-Home").font(.caption).foregroundStyle(.secondary)
+                    Text(formatMoney(result.takeHomePay)).font(.headline).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .contentTransition(.numericText())
+                        .accessibilityIdentifier("summaryTakeHome")
+                }
                 // At accessibility text sizes the bar shows take-home only, so it never
                 // grows to cover the form; the full numbers are one tap away.
                 if !typeSize.isAccessibilitySize {
@@ -84,6 +90,11 @@ struct LiveSummaryBar: View {
             .padding(.vertical, 12)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.hairline, lineWidth: 1))
+            // Floats on the bar's top edge so it never pushes the numbers around
+            .overlay(alignment: .topTrailing) {
+                ChangeBadge(value: result.takeHomePay, announce: true, opaque: true)
+                    .offset(x: -14, y: -11)
+            }
             .padding(.horizontal)
             .padding(.bottom, 6)
             .animation(.snappy, value: result.takeHomePay)

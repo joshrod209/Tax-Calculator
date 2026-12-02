@@ -178,3 +178,48 @@ export function calculateTaxBracketBreakdown(
 
     return breakdown;
 }
+
+export interface BracketPosition {
+    ratePercent: number;
+    /** Taxable income where this bracket starts (the previous bracket's top) */
+    lower: number;
+    /** Top of this bracket, or null for the open-ended top bracket */
+    upper: number | null;
+    /** Taxable income already in this bracket */
+    into: number;
+    /** Taxable income left before the next bracket, or null in the top bracket */
+    until: number | null;
+    nextRatePercent: number | null;
+    previousRatePercent: number | null;
+    /** 0–1, how far through the bracket (0 in the top bracket) */
+    progress: number;
+}
+
+/**
+ * Where taxable income sits inside its bracket. Used for the bracket meter and
+ * for the contribution slider's "lower bracket" stop: lowering taxable income
+ * by `into` lands it at the top of the previous bracket.
+ */
+export function bracketPosition(taxableIncome: number, filingStatus: FilingStatus, year: TaxYear): BracketPosition {
+    const brackets = getTaxYearData(year).brackets[filingStatus];
+    const taxable = Math.max(0, taxableIncome);
+    let lower = 0;
+    for (let i = 0; i < brackets.length; i++) {
+        const b = brackets[i];
+        if (taxable <= b.max || i === brackets.length - 1) {
+            const upper = b.max === Infinity ? null : b.max;
+            return {
+                ratePercent: Math.round(b.rate * 100),
+                lower,
+                upper,
+                into: taxable - lower,
+                until: upper === null ? null : upper - taxable,
+                nextRatePercent: i + 1 < brackets.length ? Math.round(brackets[i + 1].rate * 100) : null,
+                previousRatePercent: i > 0 ? Math.round(brackets[i - 1].rate * 100) : null,
+                progress: upper === null ? 0 : (taxable - lower) / (upper - lower),
+            };
+        }
+        lower = b.max;
+    }
+    throw new Error('unreachable');
+}

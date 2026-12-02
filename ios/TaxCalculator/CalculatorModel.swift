@@ -42,6 +42,25 @@ final class CalculatorModel {
         }
     }
 
+    /// Where taxable income sits in its bracket, for the bracket meter
+    var bracketPositionInfo: BracketPositionInfo? {
+        guard let result else { return nil }
+        return bracketPosition(taxableIncome: result.taxableIncome, filingStatus: inputs.filingStatus, year: inputs.year)
+    }
+
+    /// Slider stop at the contribution that drops taxable income to the top of the next
+    /// lower bracket. Pre-tax money lowers taxable income dollar for dollar, so taxable
+    /// income with nothing contributed here is today's plus this contribution.
+    /// Mirrors bracketStop in components/InputSection.tsx.
+    func bracketStops(current: Double, limit: Double, eligible: Bool = true) -> [SliderStop] {
+        guard eligible, let result, result.taxableIncome > 0 else { return [] }
+        let withoutIt = result.taxableIncome + current
+        let pos = bracketPosition(taxableIncome: withoutIt, filingStatus: inputs.filingStatus, year: inputs.year)
+        guard let previous = pos.previousRatePercent else { return [] }
+        let amount = (withoutIt - pos.lower).rounded(.up)
+        return amount > 0 && amount < limit ? [SliderStop(value: amount, label: "\(previous)% bracket")] : []
+    }
+
     var bracketBreakdown: [TaxBracketBreakdown] {
         guard let result else { return [] }
         return calculateTaxBracketBreakdown(

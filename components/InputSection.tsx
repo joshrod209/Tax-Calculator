@@ -2,18 +2,32 @@
 
 import { useState, useMemo } from 'react'
 import { useTaxCalculator } from '@/hooks/useTaxCalculator'
-import { getTaxYearData, calculateMAGI, formatMoney } from '@/lib/utils'
+import { getTaxYearData, calculateMAGI, formatMoney, bracketPosition } from '@/lib/utils'
 import { calculateTraditionalIRADeductible, checkRothIRAEligibility } from '@/lib/ira-calculations'
 import IRAWarningModal from './IRAWarningModal'
 import { STATES, isCaliforniaProvisional, type StateCode } from '@/lib/state-tax'
-import { Group, MoneyRow, SwitchRow, StepperRow, SelectRow, DisclosureRow, Segmented } from './ui'
+import { Group, MoneyRow, SwitchRow, StepperRow, SelectRow, DisclosureRow, Segmented, type SliderStop } from './ui'
 
 interface InputSectionProps {
   calculator: ReturnType<typeof useTaxCalculator>
 }
 
 export default function InputSection({ calculator }: InputSectionProps) {
-  const { inputs, updateInput, availableYears } = calculator
+  const { inputs, updateInput, availableYears, results } = calculator
+
+  /**
+   * Slider stop at the contribution that drops taxable income to the top of the next
+   * lower bracket. Pre-tax money lowers taxable income dollar for dollar, so the
+   * taxable income with nothing contributed here is today's plus this contribution.
+   */
+  const bracketStop = (current: number, max: number, eligible = true): SliderStop[] => {
+    if (!eligible || !results || !inputs.filingStatus || results.taxableIncome <= 0) return []
+    const withoutIt = results.taxableIncome + current
+    const pos = bracketPosition(withoutIt, inputs.filingStatus, inputs.year)
+    if (pos.previousRatePercent === null) return []
+    const amount = Math.ceil(withoutIt - pos.lower)
+    return amount > 0 && amount < max ? [{ value: amount, label: `${pos.previousRatePercent}% bracket` }] : []
+  }
   const yearData = getTaxYearData(inputs.year)
   const isEligibleForCatchUp = inputs.isAge50Plus || inputs.isAge65Plus
   const isSpouseEligibleForCatchUp = inputs.isSpouseAge50Plus || inputs.isSpouseAge65Plus
@@ -231,6 +245,7 @@ export default function InputSection({ calculator }: InputSectionProps) {
             help="How much of the income above your spouse earns. Social Security tax stops at a yearly wage cap for each worker, so two earners can pay more of it than one earner with the same total. Leave at $0 if one of you earns it all."
             value={inputs.spouseWages}
             max={inputs.grossIncome}
+            capMessage="Capped at your gross income"
             onChange={v => updateInput('spouseWages', Math.min(v, inputs.grossIncome))}
           />
         )}
@@ -304,6 +319,7 @@ export default function InputSection({ calculator }: InputSectionProps) {
           help="Pre-tax contributions to a workplace retirement plan. They lower your taxable income dollar for dollar."
           value={inputs.retirementContributions}
           max={retirementLimit}
+          slider={{ step: 100, stops: bracketStop(inputs.retirementContributions, retirementLimit) }}
           onChange={v => updateInput('retirementContributions', Math.min(v, retirementLimit))}
         />
         {isJoint && inputs.isSpouseCoveredByEmployerPlan && (
@@ -313,6 +329,7 @@ export default function InputSection({ calculator }: InputSectionProps) {
             help="Each spouse has their own contribution limit."
             value={inputs.spouseRetirementContributions}
             max={spouseRetirementLimit}
+            slider={{ step: 100, stops: bracketStop(inputs.spouseRetirementContributions, spouseRetirementLimit) }}
             onChange={v => updateInput('spouseRetirementContributions', Math.min(v, spouseRetirementLimit))}
           />
         )}
@@ -322,6 +339,7 @@ export default function InputSection({ calculator }: InputSectionProps) {
           help="Whether this is deductible depends on your income (MAGI) and on workplace plan coverage."
           value={inputs.iraContributions}
           max={iraLimit}
+          slider={{ step: 50, stops: bracketStop(inputs.iraContributions, iraLimit, !inputs.isNonDeductibleIRA && !!results?.iraDeductionInfo.isFullyDeductible) }}
           onFocus={handlePrimaryIRAFocus}
           onChange={v => updateInput('iraContributions', Math.min(v, iraLimit))}
         />
@@ -335,6 +353,7 @@ export default function InputSection({ calculator }: InputSectionProps) {
             help="Each spouse has their own limit and deduction eligibility."
             value={inputs.spouseIraContributions}
             max={spouseIraLimit}
+            slider={{ step: 50, stops: bracketStop(inputs.spouseIraContributions, spouseIraLimit, !inputs.isSpouseNonDeductibleIRA && !!results?.spouseIraDeductionInfo?.isFullyDeductible) }}
             onFocus={handleSpouseIRAFocus}
             onChange={v => updateInput('spouseIraContributions', Math.min(v, spouseIraLimit))}
           />
@@ -376,6 +395,7 @@ export default function InputSection({ calculator }: InputSectionProps) {
                 detail={`Up to ${formatMoney(hsaLimit)}`}
                 value={inputs.hsaContributions}
                 max={hsaLimit}
+                slider={{ step: 50, stops: bracketStop(inputs.hsaContributions, hsaLimit) }}
                 onChange={v => updateInput('hsaContributions', Math.min(v, hsaLimit))}
               />
             )}
@@ -433,6 +453,8 @@ export default function InputSection({ calculator }: InputSectionProps) {
               detail={`Up to ${formatMoney(yearData.tipsDeduction.max)}, part of income above`}
               help="Tips from a job on the IRS tipped-occupations list, already included in your gross income."
               value={inputs.qualifiedTips}
+              max={inputs.grossIncome}
+              capMessage="Capped at your gross income"
               onChange={v => {
                 const tips = Math.min(v, inputs.grossIncome)
                 updateInput('qualifiedTips', tips)
@@ -444,6 +466,8 @@ export default function InputSection({ calculator }: InputSectionProps) {
               detail={`Up to ${formatMoney(overtimeMax)}, the extra “half” only`}
               help="Only the extra half of time-and-a-half pay (the part above your regular rate), already included in your gross income."
               value={inputs.qualifiedOvertime}
+              max={Math.max(0, inputs.grossIncome - inputs.qualifiedTips)}
+              capMessage="Capped at your income not already counted as tips"
               onChange={v => updateInput('qualifiedOvertime', Math.min(v, inputs.grossIncome - inputs.qualifiedTips))}
             />
             <MoneyRow

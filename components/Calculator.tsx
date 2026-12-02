@@ -6,6 +6,7 @@ import InputSection from './InputSection'
 import ResultsSection from './ResultsSection'
 import { useTaxCalculator } from '@/hooks/useTaxCalculator'
 import { formatMoney } from '@/lib/utils'
+import { RollingNumber, ChangeBadge, useChangeBurst } from './ui'
 
 export default function Calculator() {
   const calculator = useTaxCalculator()
@@ -22,6 +23,7 @@ export default function Calculator() {
   }, [results !== null && inputs.filingStatus !== ''])
 
   const takeHome = results ? results.takeHomePay : 0
+  const { delta, settled } = useChangeBurst(results && inputs.filingStatus ? results.takeHomePay : null)
   const isRefund = (results?.netIncomeTax ?? 0) < 0
   const showBar = results && inputs.filingStatus && !summaryInView
 
@@ -37,6 +39,10 @@ export default function Calculator() {
         </div>
       </div>
 
+      <p className="sr-only" aria-live="polite">
+        {settled ? `Take-home pay ${settled.delta > 0 ? 'up' : 'down'} ${formatMoney(Math.abs(settled.delta))}, now ${formatMoney(takeHome)}` : ''}
+      </p>
+
       {showBar && (
         <button
           type="button"
@@ -45,8 +51,8 @@ export default function Calculator() {
           aria-label={`Take-home pay ${formatMoney(takeHome)}. Show full results`}
         >
           <span>
-            <span className="block text-[14px] text-secondary">Take-home pay</span>
-            <span className="block font-display text-[21px] font-semibold tabular-nums text-label">{formatMoney(takeHome)}</span>
+            <span className="flex items-center gap-2 text-[14px] text-secondary">Take-home pay <ChangeBadge delta={delta} /></span>
+            <RollingNumber value={takeHome} className="block font-display text-[21px] font-semibold tabular-nums text-label" />
           </span>
           <span className="text-right">
             <span className="block text-[14px] text-secondary">{isRefund ? 'Federal refund' : 'Federal tax'}</span>

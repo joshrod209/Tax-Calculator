@@ -2,9 +2,9 @@
 
 import { useState } from 'react'
 import { useTaxCalculator } from '@/hooks/useTaxCalculator'
-import { formatMoney, formatPercentage, calculateTaxBracketBreakdown } from '@/lib/utils'
+import { formatMoney, formatPercentage, calculateTaxBracketBreakdown, bracketPosition, type BracketPosition } from '@/lib/utils'
 import { isCaliforniaProvisional } from '@/lib/state-tax'
-import { Group, ValueRow, DisclosureRow } from './ui'
+import { Group, ValueRow, DisclosureRow, RollingNumber, ChangeBadge, useChangeBurst } from './ui'
 
 const minus = (n: number) => (n > 0 ? `−${formatMoney(n)}` : formatMoney(0))
 const hasSavings = (s: { taxSavings: number } | null) => (s?.taxSavings ?? 0) > 0
@@ -68,9 +68,49 @@ function IraGroup({
   )
 }
 
+/* Where taxable income sits in its bracket (adapted from the Tide Progress moment).
+ * The fill eases to its new width as inputs change. Ink, not blue: it isn't tappable. */
+function BracketMeter({ position: p }: { position: BracketPosition }) {
+  const percent = p.upper === null ? 100 : Math.round(p.progress * 100)
+  const summary = p.until === null
+    ? `Top bracket, ${p.ratePercent}%. ${formatMoney(p.into)} of taxable income is in it.`
+    : p.until < 1
+      ? `Top of the ${p.ratePercent}% bracket. ${formatMoney(p.into)} of taxable income is in it.`
+      : `${p.ratePercent}% bracket. ${formatMoney(p.into)} of taxable income is in it, ${formatMoney(p.until)} until the ${p.nextRatePercent}% bracket.`
+  return (
+    <div className="px-[17px] py-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="text-[17px] text-label">{p.ratePercent}% bracket</p>
+        <p className="text-right text-[14px] tabular-nums text-secondary">
+          {p.until === null ? 'Top bracket' : p.until < 1 ? `Top of the ${p.ratePercent}% bracket` : `${formatMoney(p.until)} until ${p.nextRatePercent}%`}
+        </p>
+      </div>
+      <div
+        role="meter"
+        aria-label="Position in tax bracket"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        aria-valuetext={summary}
+        className="mt-2 h-1.5 overflow-hidden rounded-full bg-fill/20"
+      >
+        <div
+          className="h-full rounded-full bg-label transition-[width] duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
+          style={{ width: `${percent}%` }}
+        />
+      </div>
+      <p className="mt-1.5 text-[14px] leading-[1.43] tabular-nums text-secondary">
+        {formatMoney(p.into)} of taxable income is taxed at {p.ratePercent}%
+      </p>
+    </div>
+  )
+}
+
 export default function ResultsSection({ calculator }: ResultsSectionProps) {
   const { inputs, results, iraRecommendations, spouseIraRecommendations } = calculator
   const [showBrackets, setShowBrackets] = useState(false)
+  // Hooks run before the empty-state return
+  const { delta } = useChangeBurst(results && inputs.filingStatus ? results.takeHomePay : null)
 
   const bracketBreakdown = results && inputs.filingStatus
     ? calculateTaxBracketBreakdown(results.taxableIncome, inputs.filingStatus, inputs.year)
@@ -113,11 +153,15 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
   return (
     <div className="space-y-8 lg:sticky lg:top-8" data-results-section id="results">
       {/* Summary */}
-      <section className="rounded-ds-lg bg-tile p-6 text-on-tile" aria-live="polite">
-        <p className="text-[17px] text-on-tile-muted">Estimated take-home pay</p>
-        <p className="mt-1 font-display text-[44px] font-semibold leading-[1.07] tracking-[-0.005em] tabular-nums sm:text-[56px]">
-          {formatMoney(takeHome)}
-        </p>
+      <section className="rounded-ds-lg bg-tile p-6 text-on-tile">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[17px] text-on-tile-muted">Estimated take-home pay</p>
+          <ChangeBadge delta={delta} onTile />
+        </div>
+        <RollingNumber
+          value={takeHome}
+          className="mt-1 block font-display text-[44px] font-semibold tracking-[-0.005em] tabular-nums sm:text-[56px]"
+        />
         <p className="mt-2 text-[17px] text-on-tile-muted tabular-nums">About {formatMoney(takeHome / 12)} a month</p>
         <div className={`mt-6 grid border-t border-white/15 pt-4 ${ca ? 'grid-cols-3' : 'grid-cols-2'}`}>
           <div>
@@ -151,7 +195,8 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
         {results.carLoanInterestDeduction > 0 && <ValueRow label="Car loan interest" value={minus(results.carLoanInterestDeduction)} />}
         {results.charitableDeduction > 0 && <ValueRow label="Cash to charity" value={minus(results.charitableDeduction)} />}
         <ValueRow label="Taxable income" value={formatMoney(results.taxableIncome)} emphasis />
-        <ValueRow label="Tax before credits" detail={`Top bracket ${results.bracketInfo.rateName}`} value={formatMoney(results.taxBeforeCredits)} />
+        <BracketMeter position={bracketPosition(results.taxableIncome, inputs.filingStatus, inputs.year)} />
+        <ValueRow label="Tax before credits" value={formatMoney(results.taxBeforeCredits)} />
         {results.dependentCredit > 0 && (
           <ValueRow label="Child and dependent credits" value={minus(results.dependentCredit)} tone="positive" />
         )}

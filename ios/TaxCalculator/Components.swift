@@ -2,15 +2,23 @@ import SwiftUI
 import TaxEngine
 
 /// Dollar amount field that updates its binding on every keystroke, so results stay live.
+/// With `limit`, an entry above it is capped there: the field shakes once, the phone gives a
+/// warning haptic and a note says why, so the number never changes silently.
 struct CurrencyField: View {
     let title: String
     @Binding var value: Double
     var caption: String?
     var accessibilityID: String?
+    var limit: Double? = nil
+    /// Shown when an entry is capped; defaults to "Capped at the $X limit"
+    var capMessage: String? = nil
 
     @State private var text = ""
+    @State private var capped = false
+    @State private var shakes = 0
     @FocusState private var isFocused: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let formatter: NumberFormatter = {
         let f = NumberFormatter()
@@ -42,6 +50,13 @@ struct CurrencyField: View {
                         .accessibilityLabel(title)
                 }
                 .font(.body.monospacedDigit())
+                .modifier(ShakeEffect(shakes: CGFloat(shakes)))
+            }
+            if capped, let limit {
+                Text(capMessage ?? "Capped at the \(formatMoney(limit)) limit")
+                    .font(.caption)
+                    .foregroundStyle(Color.caution)
+                    .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .trailing)
             }
             if let caption {
                 Text(caption)
@@ -52,13 +67,23 @@ struct CurrencyField: View {
         .contentShape(Rectangle())
         .onTapGesture { isFocused = true }
         .onAppear { text = Self.display(value) }
+        .sensoryFeedback(.warning, trigger: shakes)
         .onChange(of: text) { _, newText in
             let parsed = Self.parse(newText)
+            if let limit, parsed > limit {
+                capped = true
+                text = Self.display(limit)
+                if value != limit { value = limit }
+                if reduceMotion { shakes += 1 } else { withAnimation(.linear(duration: 0.32)) { shakes += 1 } }
+                AccessibilityNotification.Announcement(capMessage ?? "Capped at the \(formatMoney(limit)) limit").post()
+                return
+            }
             if parsed != value { value = parsed }
         }
         .onChange(of: value) { _, newValue in
-            // Value changed from outside (clamped to a limit, or reset)
+            // Value changed from outside (slider, reset, a lower limit)
             if Self.parse(text) != newValue { text = Self.display(newValue) }
+            if capped, let limit, newValue < limit { capped = false }
         }
         .onChange(of: isFocused) { _, focused in
             if !focused { text = Self.display(value) }
@@ -178,5 +203,247 @@ extension Color {
 
     private static func adaptive(light: UIColor, dark: UIColor) -> Color {
         Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
+}
+
+/// Horizontal shake for a rejected entry (from the Code Shake moment). Driven by an
+/// incrementing count, so each new rejection plays it again.
+struct ShakeEffect: GeometryEffect {
+    var shakes: CGFloat
+    var animatableData: CGFloat {
+        get { shakes }
+        set { shakes = newValue }
+    }
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        // Two swings that fade out over each whole step of `shakes`
+        let t = shakes - shakes.rounded(.down)
+        let amplitude = 5 * (1 - t)
+        return ProjectionTransform(CGAffineTransform(translationX: amplitude * sin(t * .pi * 4), y: 0))
+    }
+}
+
+/// A point on the contribution slider worth landing on, such as the amount that
+/// drops taxable income into a lower bracket.
+struct SliderStop: Equatable {
+    let value: Double
+    let label: String
+}
+
+/// Drag to try contribution amounts (from the Notch Slider moment). Snaps to $0, the
+/// limit and any stops, with a selection tick each time it lands on one. Drawn by hand
+/// so the stop marks line up exactly with where the thumb lands; VoiceOver adjusts it
+/// with swipe up/down like a system slider.
+struct ContributionSlider: View {
+    let title: String
+    @Binding var value: Double
+    let limit: Double
+    var step: Double = 100
+    var stops: [SliderStop] = []
+
+    private let thumb: CGFloat = 28
+    private var visibleStops: [SliderStop] { stops.filter { $0.value > 0 && $0.value < limit } }
+    private var snapTargets: [Double] { [0, limit] + visibleStops.map(\.value) }
+
+    private func fraction(_ v: Double) -> CGFloat { limit > 0 ? CGFloat(min(max(v / limit, 0), 1)) : 0 }
+
+    private func set(_ raw: Double) {
+        let snapRange = limit * 0.025
+        let target = snapTargets.first { abs(raw - $0) <= snapRange }
+        let next = min(max(target ?? (raw / step).rounded() * step, 0), limit)
+        if next != value { value = next }
+    }
+
+    var body: some View {
+        VStack(spacing: 2) {
+            GeometryReader { geo in
+                let travel = geo.size.width - thumb
+                let x = { (v: Double) in thumb / 2 + travel * fraction(v) }
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.12))
+                        .frame(height: 4)
+                        .padding(.horizontal, thumb / 2)
+                    Capsule().fill(Color.action)
+                        .frame(width: max(0, x(value) - thumb / 2), height: 4)
+                        .offset(x: thumb / 2)
+                    ForEach(visibleStops, id: \.label) { stop in
+                        Capsule().fill(Color.primary.opacity(0.55))
+                            .frame(width: 2, height: 12)
+                            .position(x: x(stop.value), y: geo.size.height / 2)
+                    }
+                    Circle()
+                        .fill(Color.white)
+                        .overlay(Circle().strokeBorder(Color.hairline, lineWidth: 1))
+                        .frame(width: thumb, height: thumb)
+                        .position(x: x(value), y: geo.size.height / 2)
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 2)
+                        .onChanged { g in
+                            guard travel > 0 else { return }
+                            set(Double((g.location.x - thumb / 2) / travel) * limit)
+                        }
+                )
+            }
+            .frame(height: 44)
+
+            GeometryReader { geo in
+                let travel = geo.size.width - thumb
+                let nearStart = visibleStops.contains { $0.value / limit < 0.18 }
+                let nearEnd = visibleStops.contains { $0.value / limit > 0.82 }
+                ZStack(alignment: .topLeading) {
+                    if !nearStart { Text("$0").fixedSize().position(x: thumb / 2, y: 7) }
+                    ForEach(visibleStops, id: \.label) { stop in
+                        Text(stop.label).fontWeight(.semibold).foregroundStyle(.primary)
+                            .fixedSize()
+                            .position(x: thumb / 2 + travel * fraction(stop.value), y: 7)
+                    }
+                    if !nearEnd { Text("Max").fixedSize().position(x: geo.size.width - thumb / 2, y: 7) }
+                }
+            }
+            .frame(height: 14)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title) amount")
+        .accessibilityValue(formatMoney(value) + (visibleStops.first.map { ". \($0.label) at \(formatMoney($0.value))" } ?? ""))
+        .accessibilityAdjustableAction { direction in
+            // Swipes move a twentieth of the range, landing on stops along the way
+            let jump = max(step, (limit / 20 / step).rounded() * step)
+            switch direction {
+            case .increment: set(value + jump)
+            case .decrement: set(value - jump)
+            @unknown default: break
+            }
+        }
+        // A tick only when the thumb lands on $0, the limit or a stop
+        .sensoryFeedback(.selection, trigger: value) { old, new in old != new && snapTargets.contains(new) }
+    }
+}
+
+/// Where taxable income sits inside its bracket.
+struct BracketPositionInfo: Equatable {
+    let ratePercent: Int
+    /// Taxable income where this bracket starts (the previous bracket's top)
+    let lower: Double
+    /// Top of this bracket; nil for the open-ended top bracket
+    let upper: Double?
+    let into: Double
+    let until: Double?
+    let nextRatePercent: Int?
+    let previousRatePercent: Int?
+    var progress: Double { upper.map { into / ($0 - lower) } ?? 1 }
+}
+
+/// Mirrors bracketPosition in lib/utils.ts.
+func bracketPosition(taxableIncome: Double, filingStatus: FilingStatus, year: TaxYear) -> BracketPositionInfo {
+    let brackets = getTaxYearData(year).brackets[filingStatus]
+    let taxable = max(0, taxableIncome)
+    var lower = 0.0
+    for (i, b) in brackets.enumerated() {
+        if taxable <= b.max || i == brackets.count - 1 {
+            let upper: Double? = b.max.isInfinite ? nil : b.max
+            return BracketPositionInfo(
+                ratePercent: Int((b.rate * 100).rounded()),
+                lower: lower,
+                upper: upper,
+                into: taxable - lower,
+                until: upper.map { $0 - taxable },
+                nextRatePercent: i + 1 < brackets.count ? Int((brackets[i + 1].rate * 100).rounded()) : nil,
+                previousRatePercent: i > 0 ? Int((brackets[i - 1].rate * 100).rounded()) : nil
+            )
+        }
+        lower = b.max
+    }
+    preconditionFailure("brackets are never empty")
+}
+
+/// Bracket bar (adapted from the Tide Progress moment): how far through the current
+/// bracket taxable income is, and how much room is left before the next one.
+struct BracketMeter: View {
+    let position: BracketPositionInfo
+
+    private var trailing: String {
+        guard let until = position.until, let next = position.nextRatePercent else { return "Top bracket" }
+        return until < 1 ? "Top of the \(position.ratePercent)% bracket" : "\(formatMoney(until)) until \(next)%"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("\(position.ratePercent)% Bracket").foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                Text(trailing).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                    .multilineTextAlignment(.trailing)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.12))
+                    Capsule().fill(Color.primary)
+                        .frame(width: geo.size.width * min(1, max(0, position.progress)))
+                }
+            }
+            .frame(height: 6)
+            .animation(.smooth(duration: 0.5), value: position.progress)
+            Text("\(formatMoney(position.into)) of taxable income is taxed at \(position.ratePercent)%")
+                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Tax bracket")
+        .accessibilityValue("\(position.ratePercent) percent. \(formatMoney(position.into)) of taxable income is in it. \(trailing).")
+    }
+}
+
+/// "+$1,650" / "−$220" chip for the change in take-home pay over a burst of edits
+/// (from the Odometer Stepper moment). Clears about 2 seconds after the last edit and
+/// then announces the change once to VoiceOver.
+struct ChangeBadge: View {
+    let value: Double
+    var announce = false
+    /// Solid background for when the badge floats over other content
+    var opaque = false
+
+    @State private var base: Double?
+    @State private var previous: Double?
+    @State private var delta: Double?
+    @State private var settleTask: Task<Void, Never>?
+
+    var body: some View {
+        Group {
+            if let delta {
+                Text("\(delta > 0 ? "↑ +" : "↓ −")\(formatMoney(abs(delta)))")
+                    .font(.caption.weight(.semibold)).monospacedDigit()
+                    .lineLimit(1).fixedSize()
+                    .foregroundStyle(delta > 0 ? Color.positive : Color.primary)
+                    .padding(.horizontal, 8).padding(.vertical, 2)
+                    .background((delta > 0 ? Color.positive : Color.primary).opacity(0.12), in: Capsule())
+                    .background(opaque ? Color(.systemBackground) : .clear, in: Capsule())
+                    .overlay(opaque ? Capsule().strokeBorder(Color.hairline, lineWidth: 1) : nil)
+                    .transition(.opacity)
+            }
+        }
+        .accessibilityHidden(true)
+        .animation(.easeOut(duration: 0.2), value: delta == nil)
+        .onAppear { previous = value }
+        .onChange(of: value) { old, new in
+            if base == nil { base = previous ?? old }
+            previous = new
+            let d = new - (base ?? old)
+            delta = abs(d) < 0.5 ? nil : d
+            settleTask?.cancel()
+            settleTask = Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2.2))
+                guard !Task.isCancelled else { return }
+                if announce, abs(d) >= 0.5 {
+                    AccessibilityNotification.Announcement(
+                        "Take-home pay \(d > 0 ? "up" : "down") \(formatMoney(abs(d))), now \(formatMoney(new))"
+                    ).post()
+                }
+                base = nil
+                delta = nil
+            }
+        }
     }
 }

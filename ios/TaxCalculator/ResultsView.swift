@@ -143,7 +143,9 @@ struct BreakdownCard: View {
             }
 
             VStack(spacing: 10) {
-                AmountRow(label: "Marginal Tax Bracket", value: result.bracketInfo.rateName)
+                if let position = model.bracketPositionInfo {
+                    BracketMeter(position: position)
+                }
                 if hasCredits {
                     AmountRow(label: "Tax Before Credits", value: formatMoney(result.taxBeforeCredits))
                 }
