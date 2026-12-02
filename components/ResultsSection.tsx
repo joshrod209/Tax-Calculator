@@ -21,15 +21,23 @@ function IraGroup({
   deduction,
   rec,
   nonDeductible,
-  showDeduction,
+  contribution,
 }: {
   title: string
   who: 'you' | 'your spouse'
   deduction: NonNullable<NonNullable<Calc['results']>['spouseIraDeductionInfo']>
   rec: NonNullable<Calc['iraRecommendations']>
   nonDeductible: boolean
-  showDeduction: boolean
+  contribution: number
 }) {
+  // The deduction only means something once there's an amount; "$0, fully deductible"
+  // before anything is entered reads as a contradiction (matches the iPhone app)
+  const showDeduction = contribution > 0
+  const eligibility = deduction.isNonDeductible
+    ? "A Traditional IRA isn't deductible at your income"
+    : deduction.isPartiallyDeductible
+      ? 'A Traditional IRA is partly deductible at your income'
+      : `You can deduct up to ${formatMoney(deduction.maxContribution)} in a Traditional IRA`
   const status = nonDeductible
     ? { text: 'Marked non-deductible', tone: 'text-secondary' }
     : deduction.isFullyDeductible
@@ -52,6 +60,14 @@ function IraGroup({
           label="Deductible amount"
           detail={<span className={status.tone}>{status.text}</span>}
           value={formatMoney(nonDeductible ? 0 : deduction.deductibleAmount)}
+          emphasis
+        />
+      )}
+      {!showDeduction && who === 'you' && (
+        <ValueRow
+          label={eligibility}
+          detail="Enter a Traditional IRA amount to see your deduction."
+          value={null}
           emphasis
         />
       )}
@@ -254,7 +270,7 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
           deduction={results.iraDeductionInfo}
           rec={iraRecommendations}
           nonDeductible={inputs.isNonDeductibleIRA}
-          showDeduction
+          contribution={inputs.iraContributions}
         />
       )}
 
@@ -265,7 +281,7 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
           deduction={results.spouseIraDeductionInfo}
           rec={spouseIraRecommendations}
           nonDeductible={inputs.isSpouseNonDeductibleIRA}
-          showDeduction={inputs.spouseIraContributions > 0}
+          contribution={inputs.spouseIraContributions}
         />
       )}
 
