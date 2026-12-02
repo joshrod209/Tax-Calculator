@@ -3,9 +3,14 @@ import TaxEngine
 
 struct ResultsView: View {
     @Environment(CalculatorModel.self) private var model
+    @State private var headerGone = false
 
     var body: some View {
         ScrollView {
+            GlowPageHeader(title: "Your Estimate", eyebrow: coverageLine(model.inputs), scrolledAway: $headerGone)
+                // Lines up with the Calculator tab's header, over the cards' text
+                .padding(.horizontal, 32)
+                .padding(.top, 8)
             if let result = model.result {
                 VStack(spacing: 16) {
                     SummaryCard(result: result)
@@ -41,10 +46,11 @@ struct ResultsView: View {
                     systemImage: "chart.pie",
                     description: Text("Enter your filing status and income to see your tax estimate.")
                 )
-                .padding(.top, 80)
+                .padding(.top, 60)
             }
         }
         .background(Color.glowGround)
+        .glowPageChrome("Your Estimate", showTitle: headerGone)
     }
 }
 

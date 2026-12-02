@@ -464,50 +464,101 @@ struct GlowSegmented<Value: Hashable>: View {
     }
 }
 
-/// Glowline menu picker: the current choice sits in a glass pill with a spectrum chevron,
-/// matching the stepper and year switcher instead of the system's blue menu text. Opens the
-/// native menu, so the choices keep their checkmark and VoiceOver behavior.
+/// Glowline picker: the current choice sits in a glass pill with a spectrum chevron. Tapping it
+/// opens the choices right inside the row as dark glass options, the chosen one lit by a
+/// spectrum edge, in place of the system's grey pop-up menu (which apps can't restyle).
 struct GlowMenuPicker<Value: Hashable>: View {
     let title: String
     let options: [(value: Value, label: String)]
     @Binding var selection: Value
+    @State private var open = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var current: String { options.first { $0.value == selection }?.label ?? "" }
+    private var spring: Animation? { reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.8) }
 
     var body: some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
             : AnyLayout(HStackLayout(spacing: 12))
-        layout {
-            Text(title)
-            if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-            Menu {
-                Picker(title, selection: $selection) {
-                    ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
+        VStack(alignment: .leading, spacing: 12) {
+            layout {
+                Text(title)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                Button { withAnimation(spring) { open.toggle() } } label: {
+                    HStack(spacing: 8) {
+                        Text(current)
+                            .foregroundStyle(Color.glowInk)
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                        Image(systemName: "chevron.down")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(LinearGradient(colors: [Color(hex: "b36bff"), Color(hex: "36e3ff")], startPoint: .top, endPoint: .bottom))
+                            .rotationEffect(.degrees(open ? 180 : 0))
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 36)
+                    .background(Capsule().fill(Color.glowRaised))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(open ? 0.18 : 0.08), lineWidth: 1))
+                    .padding(.vertical, 4) // 44pt touch target
+                    .contentShape(Capsule())
                 }
-            } label: {
-                HStack(spacing: 8) {
-                    Text(current)
-                        .foregroundStyle(Color.glowInk)
-                        .lineLimit(1).minimumScaleFactor(0.75)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(LinearGradient(colors: [Color(hex: "b36bff"), Color(hex: "36e3ff")], startPoint: .top, endPoint: .bottom))
-                }
-                .font(.subheadline.weight(.medium))
-                .padding(.horizontal, 14)
-                .frame(minHeight: 36)
-                .background(Capsule().fill(Color.glowRaised))
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
-                .padding(.vertical, 4) // 44pt touch target
-                .contentShape(Capsule())
+                .buttonStyle(.plain)
+                .accessibilityLabel(title)
+                .accessibilityValue(current)
+                .accessibilityHint(open ? "Hides the choices" : "Shows the choices")
             }
-            .menuOrder(.fixed)
-            .sensoryFeedback(.selection, trigger: selection)
-            .accessibilityLabel(title)
-            .accessibilityValue(current)
+
+            if open {
+                VStack(spacing: 6) {
+                    ForEach(options, id: \.value) { option in
+                        GlowOptionRow(label: option.label, selected: option.value == selection) {
+                            selection = option.value
+                            withAnimation(spring) { open = false }
+                        }
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
+        .sensoryFeedback(.selection, trigger: selection)
+    }
+}
+
+/// One choice in a GlowMenuPicker: dark glass, a spectrum edge and soft bloom when chosen.
+private struct GlowOptionRow: View {
+    let label: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let spectrum = AngularGradient(colors: glowSpec, center: .center)
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        Button(action: action) {
+            HStack {
+                Text(label)
+                    .font(.subheadline.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Color.glowInk : Color.glowDim)
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color.positive)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(shape.fill(selected ? Color(hex: "1a1a26") : Color.glowRaised.opacity(0.6)))
+            .overlay {
+                if selected { shape.strokeBorder(spectrum, lineWidth: 1.2) }
+                else { shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 1) }
+            }
+            .background(shape.fill(spectrum).blur(radius: 10).opacity(selected ? 0.3 : 0))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -528,11 +579,66 @@ struct GlowSectionHeader: View {
     }
 }
 
-extension View {
-    /// A line under the large title on iOS 26 and later; earlier versions show the title alone.
-    @ViewBuilder func glowSubtitle(_ text: String) -> some View {
-        if #available(iOS 26.0, *) { self.navigationSubtitle(text) } else { self }
+/// Glowline page title, in place of the system large title: a small caps line saying what the
+/// estimate covers, the title in the take-home number's type, and a short spectrum line with a
+/// soft bloom as the page's one accent. Reports when it has scrolled under the top bar, so
+/// glowPageChrome can show the compact title there.
+struct GlowPageHeader: View {
+    let title: String
+    let eyebrow: String
+    @Binding var scrolledAway: Bool
+
+    var body: some View {
+        let spectrum = LinearGradient(colors: Array(glowSpec.dropLast()), startPoint: .leading, endPoint: .trailing)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(eyebrow.uppercased())
+                .font(.caption.weight(.semibold))
+                .tracking(1.4)
+                .foregroundStyle(Color.glowDim)
+            Text(title)
+                .font(.largeTitle.weight(.semibold))
+                .tracking(-0.8)
+                .foregroundStyle(Color.glowInk)
+            Capsule()
+                .fill(spectrum)
+                .frame(width: 56, height: 3)
+                .background(Capsule().fill(spectrum).blur(radius: 6).opacity(0.8))
+                .padding(.top, 4)
+                .accessibilityHidden(true)
+        }
+        .textCase(nil)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        // Gone once the title's bottom passes under the navigation bar
+        .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).maxY < 0 } action: { gone in
+            if gone != scrolledAway { withAnimation(.easeOut(duration: 0.2)) { scrolledAway = gone } }
+        }
     }
+}
+
+extension View {
+    /// Navigation bar for a page that shows a GlowPageHeader: no system large title; the title
+    /// appears small in the bar only once the header has scrolled away.
+    func glowPageChrome(_ title: String, showTitle: Bool) -> some View {
+        self
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(Color.glowInk)
+                        .opacity(showTitle ? 1 : 0)
+                        .accessibilityHidden(!showTitle)
+                }
+            }
+    }
+}
+
+/// "2026 Tax Year · Federal + California": what the estimate covers
+func coverageLine(_ inputs: TaxInputs) -> String {
+    "\(String(inputs.year.rawValue)) Tax Year · Federal\(inputs.state == .CA ? " + California" : "")"
 }
 
 /// Label + value row used throughout the results.

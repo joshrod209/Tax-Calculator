@@ -14,17 +14,10 @@ struct ContentView: View {
         return .inputs
     }()
 
-    /// What the estimate covers, under the large title: "2026 Tax Year · Federal + California"
-    private var subtitle: String {
-        "\(String(model.inputs.year.rawValue)) Tax Year · Federal\(model.inputs.state == .CA ? " + California" : "")"
-    }
-
     var body: some View {
         TabView(selection: $tab) {
             NavigationStack {
                 InputFormView()
-                    .navigationTitle("Calculator")
-                    .glowSubtitle(subtitle)
                     .safeAreaInset(edge: .bottom) {
                         VStack(spacing: 10) {
                             if let result = model.result {
@@ -51,8 +44,6 @@ struct ContentView: View {
 
             NavigationStack {
                 ResultsView()
-                    .navigationTitle("Results")
-                    .glowSubtitle(subtitle)
             }
             .tabItem { Label("Results", systemImage: "chart.pie") }
             .tag(Tab.results)

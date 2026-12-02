@@ -4,6 +4,7 @@ import TaxEngine
 struct InputFormView: View {
     @Environment(CalculatorModel.self) private var model
     @Environment(KeypadController.self) private var keypad
+    @State private var headerGone = false
 
     var body: some View {
         @Bindable var model = model
@@ -42,7 +43,10 @@ struct InputFormView: View {
                 Toggle("Age 50 or Older", isOn: $model.inputs.isAge50Plus)
                 Toggle("Age 65 or Older", isOn: $model.inputs.isAge65Plus)
             } header: {
-                GlowSectionHeader("Basics")
+                VStack(alignment: .leading, spacing: 28) {
+                    GlowPageHeader(title: "Your Taxes", eyebrow: coverageLine(model.inputs), scrolledAway: $headerGone)
+                    GlowSectionHeader("Basics")
+                }
             }
             .listRowBackground(Color.glowCell)
             .listRowSeparatorTint(Color.glowLine)
@@ -293,6 +297,7 @@ struct InputFormView: View {
         // Glowline ground behind the form; rows sit on dark glass cells with hairlines
         .scrollContentBackground(.hidden)
         .background(Color.glowGround)
+        .glowPageChrome("Your Taxes", showTitle: headerGone)
         // Keep the field being edited in view above the keypad
         .onChange(of: keypad.activeID) { _, id in
             guard let id else { return }
