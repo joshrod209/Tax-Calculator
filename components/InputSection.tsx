@@ -5,6 +5,7 @@ import { useTaxCalculator } from '@/hooks/useTaxCalculator'
 import { getTaxYearData, calculateMAGI, formatMoney } from '@/lib/utils'
 import { calculateTraditionalIRADeductible, checkRothIRAEligibility } from '@/lib/ira-calculations'
 import IRAWarningModal from './IRAWarningModal'
+import { STATES, isCaliforniaProvisional, type StateCode } from '@/lib/state-tax'
 import { Group, MoneyRow, SwitchRow, StepperRow, SelectRow, DisclosureRow, Segmented } from './ui'
 
 interface InputSectionProps {
@@ -186,6 +187,13 @@ export default function InputSection({ calculator }: InputSectionProps) {
   const hsaLimit = inputs.hsaCoverageType === 'selfOnly' ? yearData.hsaLimit.selfOnly : yearData.hsaLimit.family
   const otherDeductionsTotal = (inputs.hsaCoverageType !== 'none' ? inputs.hsaContributions : 0) + inputs.fsaContributions + inputs.healthInsurancePremiums + inputs.studentLoanInterest + inputs.educatorExpenses
   const studentLoanPhaseOut = (isJoint ? yearData.studentLoanPhaseOut.joint : yearData.studentLoanPhaseOut.other).phaseOutStart
+  const [showSchedule1A, setShowSchedule1A] = useState(
+    inputs.qualifiedTips > 0 || inputs.qualifiedOvertime > 0 || inputs.carLoanInterest > 0 || inputs.charitableDonations > 0
+  )
+  const schedule1ATotal = inputs.qualifiedTips + inputs.qualifiedOvertime + inputs.carLoanInterest + inputs.charitableDonations
+  const isMFS = inputs.filingStatus === 'marriedSeparately'
+  const overtimeMax = isJoint ? yearData.overtimeDeduction.maxJoint : yearData.overtimeDeduction.maxOther
+  const charityMax = isJoint ? yearData.charitableDeduction.joint : yearData.charitableDeduction.other
 
   return (
     <div className="space-y-8">
@@ -216,6 +224,36 @@ export default function InputSection({ calculator }: InputSectionProps) {
           value={inputs.grossIncome}
           onChange={v => updateInput('grossIncome', v)}
         />
+        {isJoint && (
+          <MoneyRow
+            label="Spouse's share"
+            detail="Only affects Social Security tax"
+            help="How much of the income above your spouse earns. Social Security tax stops at a yearly wage cap for each worker, so two earners can pay more of it than one earner with the same total. Leave at $0 if one of you earns it all."
+            value={inputs.spouseWages}
+            max={inputs.grossIncome}
+            onChange={v => updateInput('spouseWages', Math.min(v, inputs.grossIncome))}
+          />
+        )}
+      </Group>
+
+      <Group
+        title="State"
+        footer={inputs.state === 'CA' && isCaliforniaProvisional(inputs.year)
+          ? `California hasn't published ${inputs.year} brackets yet, so this uses the latest published ones.`
+          : undefined}
+      >
+        <SelectRow
+          label="State"
+          value={inputs.state}
+          onChange={v => {
+            updateInput('state', v as StateCode)
+            if (v === 'none') updateInput('isRenter', false)
+          }}
+          options={STATES.map(s => ({ value: s.code, label: s.code === 'none' ? 'None or not listed' : s.name }))}
+        />
+        {inputs.state === 'CA' && (
+          <SwitchRow label="I rent my home" detail="California renter's credit" checked={inputs.isRenter} onChange={v => updateInput('isRenter', v)} />
+        )}
       </Group>
 
       <Group
@@ -367,6 +405,60 @@ export default function InputSection({ calculator }: InputSectionProps) {
               value={inputs.educatorExpenses}
               max={yearData.educatorExpensesLimit}
               onChange={v => updateInput('educatorExpenses', Math.min(v, yearData.educatorExpensesLimit))}
+            />
+          </>
+        )}
+      </Group>
+
+      <Group
+        title="Tips, overtime and more"
+        footer={showSchedule1A ? (
+          <>
+            {isMFS ? 'Tips and overtime can’t be deducted when married filing separately. ' : ''}
+            Tips and overtime phase out above {formatMoney(isJoint ? yearData.tipsDeduction.joint : yearData.tipsDeduction.other)} of income, car loan interest above {formatMoney(isJoint ? yearData.carLoanInterestDeduction.joint : yearData.carLoanInterestDeduction.other)}.
+            {inputs.state === 'CA' ? ' California doesn’t allow these; they lower federal tax only.' : ''}
+          </>
+        ) : undefined}
+      >
+        <DisclosureRow
+          label="Tips, overtime, car loan, charity"
+          detail={!showSchedule1A && schedule1ATotal > 0 ? formatMoney(schedule1ATotal) : undefined}
+          open={showSchedule1A}
+          onToggle={() => setShowSchedule1A(v => !v)}
+        />
+        {showSchedule1A && (
+          <>
+            <MoneyRow
+              label="Tips"
+              detail={`Up to ${formatMoney(yearData.tipsDeduction.max)}, part of income above`}
+              help="Tips from a job on the IRS tipped-occupations list, already included in your gross income."
+              value={inputs.qualifiedTips}
+              onChange={v => {
+                const tips = Math.min(v, inputs.grossIncome)
+                updateInput('qualifiedTips', tips)
+                updateInput('qualifiedOvertime', Math.min(inputs.qualifiedOvertime, inputs.grossIncome - tips))
+              }}
+            />
+            <MoneyRow
+              label="Overtime premium"
+              detail={`Up to ${formatMoney(overtimeMax)}, the extra “half” only`}
+              help="Only the extra half of time-and-a-half pay (the part above your regular rate), already included in your gross income."
+              value={inputs.qualifiedOvertime}
+              onChange={v => updateInput('qualifiedOvertime', Math.min(v, inputs.grossIncome - inputs.qualifiedTips))}
+            />
+            <MoneyRow
+              label="Car loan interest"
+              detail={`Up to ${formatMoney(yearData.carLoanInterestDeduction.max)}, new US-assembled vehicle`}
+              help="Interest on a loan taken out after 2024 for a new car, SUV, van, pickup or motorcycle assembled in the US, for personal use."
+              value={inputs.carLoanInterest}
+              onChange={v => updateInput('carLoanInterest', v)}
+            />
+            <MoneyRow
+              label="Cash to charity"
+              detail={charityMax > 0 ? `Up to ${formatMoney(charityMax)} without itemizing` : 'Not deductible without itemizing in 2025'}
+              help="Cash gifts to qualifying charities (not donor-advised funds). Starting in 2026 you can deduct some without itemizing."
+              value={inputs.charitableDonations}
+              onChange={v => updateInput('charitableDonations', v)}
             />
           </>
         )}

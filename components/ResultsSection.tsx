@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useTaxCalculator } from '@/hooks/useTaxCalculator'
 import { formatMoney, formatPercentage, calculateTaxBracketBreakdown } from '@/lib/utils'
+import { isCaliforniaProvisional } from '@/lib/state-tax'
 import { Group, ValueRow, DisclosureRow } from './ui'
 
 const minus = (n: number) => (n > 0 ? `−${formatMoney(n)}` : formatMoney(0))
@@ -88,7 +89,11 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
     )
   }
 
-  const takeHome = results.grossIncome - results.taxObligation - results.totalContributions
+  const takeHome = results.takeHomePay
+  const isRefund = results.netIncomeTax < 0
+  const federalLabel = isRefund ? 'Federal refund' : 'Federal tax'
+  const ca = results.stateTax
+  const hasAdditionalMedicare = results.medicareTax > results.payrollWages * 0.0145 + 0.005
   const tips = [
     results.potentialSavings401k && hasSavings(results.potentialSavings401k) && {
       label: `Add ${formatMoney(results.potentialSavings401k.additional401k)} to your 401(k)`,
@@ -114,16 +119,23 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
           {formatMoney(takeHome)}
         </p>
         <p className="mt-2 text-[15px] text-secondary tabular-nums">About {formatMoney(takeHome / 12)} a month</p>
-        <div className="mt-5 grid grid-cols-2 border-t border-separator pt-4">
+        <div className={`mt-5 grid border-t border-separator pt-4 ${ca ? 'grid-cols-3' : 'grid-cols-2'}`}>
           <div>
-            <p className="text-[13px] text-secondary">Federal tax</p>
-            <p className="mt-0.5 text-[20px] font-semibold tabular-nums text-label">{formatMoney(results.taxObligation)}</p>
+            <p className="text-[13px] text-secondary">{federalLabel}</p>
+            <p className={`mt-0.5 text-[20px] font-semibold tabular-nums ${isRefund ? 'text-positive' : 'text-label'}`}>{formatMoney(Math.abs(results.netIncomeTax))}</p>
           </div>
-          <div className="border-l border-separator pl-4">
+          {ca && (
+            <div className="border-l border-separator pl-3">
+              <p className="text-[13px] text-secondary">California</p>
+              <p className="mt-0.5 text-[20px] font-semibold tabular-nums text-label">{formatMoney(results.stateIncomeTax)}</p>
+            </div>
+          )}
+          <div className={`border-l border-separator ${ca ? 'pl-3' : 'pl-4'}`}>
             <p className="text-[13px] text-secondary">Effective rate</p>
             <p className="mt-0.5 text-[20px] font-semibold tabular-nums text-label">{formatPercentage(results.effectiveRate)}</p>
           </div>
         </div>
+        <p className="mt-3 text-[13px] text-secondary">After income tax, payroll tax{ca ? ', SDI' : ''} and what you set aside for retirement and health accounts.</p>
       </section>
 
       {/* Breakdown */}
@@ -134,12 +146,24 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
         {results.seniorDeduction > 0 && (
           <ValueRow label="Senior deduction" value={minus(results.seniorDeduction)} />
         )}
+        {results.tipsDeduction > 0 && <ValueRow label="No tax on tips" value={minus(results.tipsDeduction)} />}
+        {results.overtimeDeduction > 0 && <ValueRow label="No tax on overtime" value={minus(results.overtimeDeduction)} />}
+        {results.carLoanInterestDeduction > 0 && <ValueRow label="Car loan interest" value={minus(results.carLoanInterestDeduction)} />}
+        {results.charitableDeduction > 0 && <ValueRow label="Cash to charity" value={minus(results.charitableDeduction)} />}
         <ValueRow label="Taxable income" value={formatMoney(results.taxableIncome)} emphasis />
         <ValueRow label="Tax before credits" detail={`Top bracket ${results.bracketInfo.rateName}`} value={formatMoney(results.taxBeforeCredits)} />
         {results.dependentCredit > 0 && (
           <ValueRow label="Child and dependent credits" value={minus(results.dependentCredit)} tone="positive" />
         )}
-        <ValueRow label="Total tax" value={formatMoney(results.taxObligation)} emphasis />
+        {results.refundableChildCredit > 0 && (
+          <ValueRow label="Refundable child credit" value={minus(results.refundableChildCredit)} tone="positive" />
+        )}
+        <ValueRow
+          label={isRefund ? 'Federal refund' : 'Federal income tax'}
+          value={formatMoney(Math.abs(results.netIncomeTax))}
+          emphasis
+          tone={isRefund ? 'positive' : undefined}
+        />
         {bracketBreakdown.length > 0 && (
           <DisclosureRow label="Tax by bracket" open={showBrackets} onToggle={() => setShowBrackets(v => !v)} />
         )}
@@ -152,6 +176,31 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
           />
         ))}
       </Group>
+
+      <Group title="Payroll taxes">
+        <ValueRow label="Social Security" detail="6.2% up to the yearly wage cap" value={formatMoney(results.socialSecurityTax)} />
+        <ValueRow label="Medicare" detail={hasAdditionalMedicare ? '1.45% + 0.9% on high wages' : '1.45%'} value={formatMoney(results.medicareTax)} />
+        <ValueRow label="Total payroll tax" value={formatMoney(results.payrollTax)} emphasis />
+      </Group>
+
+      {ca && (
+        <Group
+          title="California"
+          footer={isCaliforniaProvisional(inputs.year) ? `Uses the latest published brackets until California releases ${inputs.year} figures.` : undefined}
+        >
+          <ValueRow label="California taxable income" value={formatMoney(ca.taxableIncome)} />
+          <ValueRow label="Tax before credits" detail={`Top bracket ${formatPercentage(ca.marginalRate)}`} value={formatMoney(ca.taxBeforeCredits)} />
+          {ca.exemptionCredits > 0 && <ValueRow label="Exemption credits" value={minus(ca.exemptionCredits)} tone="positive" />}
+          {ca.rentersCredit > 0 && <ValueRow label="Renter's credit" value={minus(ca.rentersCredit)} tone="positive" />}
+          {ca.surtax > 0 && <ValueRow label="Behavioral health tax" detail="1% over $1 million" value={formatMoney(ca.surtax)} />}
+          <ValueRow label="California income tax" value={formatMoney(results.stateIncomeTax)} emphasis />
+          <ValueRow
+            label="State disability insurance"
+            detail={`SDI, ${formatPercentage(results.statePayrollTax / Math.max(1, results.payrollWages) * 100)} of wages`}
+            value={formatMoney(results.statePayrollTax)}
+          />
+        </Group>
+      )}
 
       {iraRecommendations && (
         <IraGroup

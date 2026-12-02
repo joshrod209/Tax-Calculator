@@ -3,7 +3,7 @@ import './globals.css'
 
 export const metadata: Metadata = {
   title: 'Federal Tax Calculator',
-  description: 'Real-time federal income tax estimates for 2025, 2026 and 2027',
+  description: 'Real-time federal and California income tax estimates for 2025, 2026 and 2027',
 }
 
 export const viewport: Viewport = {

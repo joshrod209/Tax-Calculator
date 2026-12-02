@@ -21,7 +21,8 @@ export default function Calculator() {
     return () => observer.disconnect()
   }, [results !== null && inputs.filingStatus !== ''])
 
-  const takeHome = results ? results.grossIncome - results.taxObligation - results.totalContributions : 0
+  const takeHome = results ? results.takeHomePay : 0
+  const isRefund = (results?.netIncomeTax ?? 0) < 0
   const showBar = results && inputs.filingStatus && !summaryInView
 
   return (
@@ -48,8 +49,8 @@ export default function Calculator() {
             <span className="block text-[22px] font-bold tabular-nums text-label">{formatMoney(takeHome)}</span>
           </span>
           <span className="text-right">
-            <span className="block text-[13px] text-secondary">Federal tax</span>
-            <span className="block text-[17px] font-semibold tabular-nums text-label">{formatMoney(results.taxObligation)}</span>
+            <span className="block text-[13px] text-secondary">{isRefund ? 'Federal refund' : 'Federal tax'}</span>
+            <span className={`block text-[17px] font-semibold tabular-nums ${isRefund ? 'text-positive' : 'text-label'}`}>{formatMoney(Math.abs(results.netIncomeTax))}</span>
           </span>
         </button>
       )}
