@@ -190,6 +190,98 @@ export const TAX_YEAR_DATA = {
             marriedJointly: { phaseOutStart: 242000, phaseOutEnd: 252000 },
             marriedSeparately: { phaseOutStart: 0, phaseOutEnd: 10000 }
         }
+    },
+    // Sources: Rev. Proc. 2026-35 (IR-2026-133), Notice 2026-66 (IR-2026-136), Rev. Proc. 2026-24 (HSA)
+    2027: {
+        brackets: {
+            single: [
+                { rate: 0.10, min: 0, max: 12800, base: 0, formula: (amount: number) => amount * 0.10 },
+                { rate: 0.12, min: 12801, max: 52025, base: 1280, formula: (amount: number) => ((amount - 12800) * 0.12) + 1280 },
+                { rate: 0.22, min: 52026, max: 109125, base: 5987, formula: (amount: number) => ((amount - 52025) * 0.22) + 5987 },
+                { rate: 0.24, min: 109126, max: 208325, base: 18549, formula: (amount: number) => ((amount - 109125) * 0.24) + 18549 },
+                { rate: 0.32, min: 208326, max: 264550, base: 42357, formula: (amount: number) => ((amount - 208325) * 0.32) + 42357 },
+                { rate: 0.35, min: 264551, max: 661375, base: 60349, formula: (amount: number) => ((amount - 264550) * 0.35) + 60349 },
+                { rate: 0.37, min: 661376, max: Infinity, base: 199237.75, formula: (amount: number) => ((amount - 661375) * 0.37) + 199237.75 }
+            ],
+            headOfHousehold: [
+                { rate: 0.10, min: 0, max: 18250, base: 0, formula: (amount: number) => amount * 0.10 },
+                { rate: 0.12, min: 18251, max: 69650, base: 1825, formula: (amount: number) => ((amount - 18250) * 0.12) + 1825 },
+                { rate: 0.22, min: 69651, max: 109100, base: 7993, formula: (amount: number) => ((amount - 69650) * 0.22) + 7993 },
+                { rate: 0.24, min: 109101, max: 208300, base: 16672, formula: (amount: number) => ((amount - 109100) * 0.24) + 16672 },
+                { rate: 0.32, min: 208301, max: 264550, base: 40480, formula: (amount: number) => ((amount - 208300) * 0.32) + 40480 },
+                { rate: 0.35, min: 264551, max: 661350, base: 58480, formula: (amount: number) => ((amount - 264550) * 0.35) + 58480 },
+                { rate: 0.37, min: 661351, max: Infinity, base: 197360, formula: (amount: number) => ((amount - 661350) * 0.37) + 197360 }
+            ],
+            marriedJointly: [
+                { rate: 0.10, min: 0, max: 25600, base: 0, formula: (amount: number) => amount * 0.10 },
+                { rate: 0.12, min: 25601, max: 104050, base: 2560, formula: (amount: number) => ((amount - 25600) * 0.12) + 2560 },
+                { rate: 0.22, min: 104051, max: 218250, base: 11974, formula: (amount: number) => ((amount - 104050) * 0.22) + 11974 },
+                { rate: 0.24, min: 218251, max: 416650, base: 37098, formula: (amount: number) => ((amount - 218250) * 0.24) + 37098 },
+                { rate: 0.32, min: 416651, max: 529100, base: 84714, formula: (amount: number) => ((amount - 416650) * 0.32) + 84714 },
+                { rate: 0.35, min: 529101, max: 793650, base: 120698, formula: (amount: number) => ((amount - 529100) * 0.35) + 120698 },
+                { rate: 0.37, min: 793651, max: Infinity, base: 213290.50, formula: (amount: number) => ((amount - 793650) * 0.37) + 213290.50 }
+            ],
+            marriedSeparately: [
+                { rate: 0.10, min: 0, max: 12800, base: 0, formula: (amount: number) => amount * 0.10 },
+                { rate: 0.12, min: 12801, max: 52025, base: 1280, formula: (amount: number) => ((amount - 12800) * 0.12) + 1280 },
+                { rate: 0.22, min: 52026, max: 109125, base: 5987, formula: (amount: number) => ((amount - 52025) * 0.22) + 5987 },
+                { rate: 0.24, min: 109126, max: 208325, base: 18549, formula: (amount: number) => ((amount - 109125) * 0.24) + 18549 },
+                { rate: 0.32, min: 208326, max: 264550, base: 42357, formula: (amount: number) => ((amount - 208325) * 0.32) + 42357 },
+                { rate: 0.35, min: 264551, max: 396825, base: 60349, formula: (amount: number) => ((amount - 264550) * 0.35) + 60349 },
+                { rate: 0.37, min: 396826, max: Infinity, base: 106645.25, formula: (amount: number) => ((amount - 396825) * 0.37) + 106645.25 }
+            ]
+        },
+        standardDeductions: {
+            single: 16600,
+            headOfHousehold: 24925,
+            marriedJointly: 33200,
+            marriedSeparately: 16600
+        },
+        age65PlusDeductions: {
+            single: 2100,
+            headOfHousehold: 2100,
+            marriedJointly: 1700,
+            marriedSeparately: 1700
+        },
+        childTaxCredit: 2300,
+        otherDependentCredit: 500,
+        childCreditPhaseOut: { joint: 400000, other: 200000 },
+        seniorDeduction: { amount: 6000, phaseOutRate: 0.06, joint: 150000, other: 75000 },
+        retirementLimit: {
+            standard: 25500,
+            catchUp: 8500,
+            max: 34000
+        },
+        iraLimit: {
+            standard: 7500,
+            catchUp: 1100,
+            max: 8600
+        },
+        hsaLimit: {
+            selfOnly: 4500,
+            family: 9000,
+            catchUp: 1000
+        },
+        fsaLimit: 3500,
+        studentLoanInterestLimit: 2500,
+        studentLoanPhaseOut: {
+            joint: { phaseOutStart: 180000, phaseOutEnd: 210000 },
+            other: { phaseOutStart: 90000, phaseOutEnd: 105000 }
+        },
+        educatorExpensesLimit: 300,
+        traditionalIraDeductionLimits: {
+            singleCovered: { full: 83000, phaseOutStart: 83000, phaseOutEnd: 93000 } as IRALimitSet,
+            headOfHouseholdCovered: { full: 83000, phaseOutStart: 83000, phaseOutEnd: 93000 } as IRALimitSet,
+            marriedBothCovered: { full: 133000, phaseOutStart: 133000, phaseOutEnd: 153000 } as IRALimitSet,
+            marriedOneCovered: { full: 250000, phaseOutStart: 250000, phaseOutEnd: 260000 } as IRALimitSet,
+            marriedSeparateCovered: { phaseOutStart: 0, phaseOutEnd: 10000 } as IRALimitSet
+        },
+        rothIraLimits: {
+            single: { phaseOutStart: 158000, phaseOutEnd: 173000 },
+            headOfHousehold: { phaseOutStart: 158000, phaseOutEnd: 173000 },
+            marriedJointly: { phaseOutStart: 250000, phaseOutEnd: 260000 },
+            marriedSeparately: { phaseOutStart: 0, phaseOutEnd: 10000 }
+        }
     }
 };
 

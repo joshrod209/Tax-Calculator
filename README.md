@@ -32,7 +32,7 @@ This project is being migrated from vanilla HTML/CSS/JS to Next.js with TypeScri
 │   ├── InputSection.tsx     # Input form
 │   └── ResultsSection.tsx   # Results display
 ├── lib/
-│   ├── data.ts              # Tax year data (2025, 2026)
+│   ├── data.ts              # Tax year data (2025, 2026, 2027)
 │   ├── utils.ts             # Utility functions
 │   ├── ira-calculations.ts  # IRA deduction calculations
 │   └── tax-calculations.ts  # Main tax calculation engine
