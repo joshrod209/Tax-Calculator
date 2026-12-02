@@ -12,7 +12,7 @@ struct InputFormView: View {
 
         ScrollViewReader { proxy in
         Form {
-            Section("Basics") {
+            Section {
                 GlowSegmented(
                     title: "Tax Year",
                     options: getAvailableYears().map { (value: $0, label: String($0.rawValue)) },
@@ -20,14 +20,18 @@ struct InputFormView: View {
                 )
                 .accessibilityIdentifier("taxYear")
 
-                Picker("Filing Status", selection: $model.inputs.filingStatus) {
-                    ForEach(FilingStatus.allCases) { Text($0.displayName).tag($0) }
-                }
+                GlowMenuPicker(
+                    title: "Filing Status",
+                    options: FilingStatus.allCases.map { (value: $0, label: $0.displayName) },
+                    selection: $model.inputs.filingStatus
+                )
                 .accessibilityIdentifier("filingStatus")
 
-                Picker("State", selection: $model.inputs.state) {
-                    ForEach(StateCode.allCases) { Text($0.displayName).tag($0) }
-                }
+                GlowMenuPicker(
+                    title: "State",
+                    options: StateCode.allCases.map { (value: $0, label: $0 == .none ? "No State Tax" : $0.displayName) },
+                    selection: $model.inputs.state
+                )
                 .accessibilityIdentifier("state")
                 if model.inputs.state == .CA {
                     Toggle("I Rent My Home (Renter's Credit)", isOn: $model.inputs.isRenter)
@@ -37,6 +41,8 @@ struct InputFormView: View {
 
                 Toggle("Age 50 or Older", isOn: $model.inputs.isAge50Plus)
                 Toggle("Age 65 or Older", isOn: $model.inputs.isAge65Plus)
+            } header: {
+                GlowSectionHeader("Basics")
             }
             .listRowBackground(Color.glowCell)
             .listRowSeparatorTint(Color.glowLine)
@@ -52,7 +58,7 @@ struct InputFormView: View {
                     Toggle("Spouse Is 50 or Older", isOn: $model.inputs.isSpouseAge50Plus)
                     Toggle("Spouse Is 65 or Older", isOn: $model.inputs.isSpouseAge65Plus)
                 } header: {
-                    Text("Spouse")
+                    GlowSectionHeader("Spouse")
                 } footer: {
                     Text("Only affects Social Security tax, which stops at a yearly wage cap for each worker. Leave at $0 if one of you earns it all.")
                 }
@@ -66,7 +72,7 @@ struct InputFormView: View {
                 CountStepper(title: "Other Dependents", value: $model.inputs.numOtherDependents)
                     .accessibilityIdentifier("numOtherDependents")
             } header: {
-                Text("Dependents")
+                GlowSectionHeader("Dependents")
             } footer: {
                 Text("\(formatMoney(data.childTaxCredit)) per child, \(formatMoney(data.otherDependentCredit)) per other dependent.")
             }
@@ -113,7 +119,7 @@ struct InputFormView: View {
                     }
                 }
             } header: {
-                Text("Workplace Retirement")
+                GlowSectionHeader("Workplace Retirement")
             } footer: {
                 Text("Workplace plan coverage affects whether Traditional IRA contributions are deductible.")
             }
@@ -168,7 +174,7 @@ struct InputFormView: View {
                     }
                 }
             } header: {
-                Text("IRA")
+                GlowSectionHeader("IRA")
             } footer: {
                 if let info = model.result?.iraDeductionInfo, model.inputs.iraContributions > 0,
                    !model.inputs.isNonDeductibleIRA, info.isNonDeductible {
@@ -179,12 +185,12 @@ struct InputFormView: View {
             .listRowBackground(Color.glowCell)
             .listRowSeparatorTint(Color.glowLine)
 
-            Section("Health & Other Deductions") {
-                Picker("HSA Coverage", selection: $model.inputs.hsaCoverageType) {
-                    Text("No HSA").tag(HSACoverageType.none)
-                    Text("Self-Only").tag(HSACoverageType.selfOnly)
-                    Text("Family").tag(HSACoverageType.family)
-                }
+            Section {
+                GlowMenuPicker(
+                    title: "HSA Coverage",
+                    options: [(value: HSACoverageType.none, label: "No HSA"), (value: .selfOnly, label: "Self-Only"), (value: .family, label: "Family")],
+                    selection: $model.inputs.hsaCoverageType
+                )
                 if model.inputs.hsaCoverageType != .none {
                     VStack(spacing: 10) {
                         CurrencyField(
@@ -231,6 +237,8 @@ struct InputFormView: View {
                     accessibilityID: "educatorExpenses",
                     limit: data.educatorExpensesLimit
                 )
+            } header: {
+                GlowSectionHeader("Health & Other Deductions")
             }
             .listRowBackground(Color.glowCell)
             .listRowSeparatorTint(Color.glowLine)
@@ -265,7 +273,7 @@ struct InputFormView: View {
                     accessibilityID: "charitableDonations"
                 )
             } header: {
-                Text("Tips, Overtime & Car Loan")
+                GlowSectionHeader("Tips, Overtime & Car Loan")
             } footer: {
                 Text("Federal deductions for 2025–2028 that phase out at higher incomes\(model.inputs.state == .CA ? ". California doesn't allow them." : ".")")
             }
@@ -274,6 +282,7 @@ struct InputFormView: View {
 
             Section {
                 Button("Reset All Fields", role: .destructive) { keypad.dismiss(); model.reset() }
+                    .foregroundStyle(Color.negative)
             } footer: {
                 Text("Estimates federal\(model.inputs.state == .CA ? " and California" : "") income tax and payroll tax, using IRS\(model.inputs.state == .CA ? " and FTB" : "") figures for \(String(year.rawValue)). Not tax advice.")
             }

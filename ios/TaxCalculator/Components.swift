@@ -464,6 +464,77 @@ struct GlowSegmented<Value: Hashable>: View {
     }
 }
 
+/// Glowline menu picker: the current choice sits in a glass pill with a spectrum chevron,
+/// matching the stepper and year switcher instead of the system's blue menu text. Opens the
+/// native menu, so the choices keep their checkmark and VoiceOver behavior.
+struct GlowMenuPicker<Value: Hashable>: View {
+    let title: String
+    let options: [(value: Value, label: String)]
+    @Binding var selection: Value
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var current: String { options.first { $0.value == selection }?.label ?? "" }
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            Text(title)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+            Menu {
+                Picker(title, selection: $selection) {
+                    ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(current)
+                        .foregroundStyle(Color.glowInk)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(LinearGradient(colors: [Color(hex: "b36bff"), Color(hex: "36e3ff")], startPoint: .top, endPoint: .bottom))
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 14)
+                .frame(minHeight: 36)
+                .background(Capsule().fill(Color.glowRaised))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+                .padding(.vertical, 4) // 44pt touch target
+                .contentShape(Capsule())
+            }
+            .menuOrder(.fixed)
+            .sensoryFeedback(.selection, trigger: selection)
+            .accessibilityLabel(title)
+            .accessibilityValue(current)
+        }
+    }
+}
+
+/// Form section header in Glowline's label style: small, tracked caps in the dim ink.
+struct GlowSectionHeader: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text.uppercased())
+            .font(.footnote.weight(.semibold))
+            .tracking(1.2)
+            .foregroundStyle(Color.glowDim)
+            .textCase(nil)
+            // Room above, so a header never crowds the previous section's footer note
+            .padding(.top, 10)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension View {
+    /// A line under the large title on iOS 26 and later; earlier versions show the title alone.
+    @ViewBuilder func glowSubtitle(_ text: String) -> some View {
+        if #available(iOS 26.0, *) { self.navigationSubtitle(text) } else { self }
+    }
+}
+
 /// Label + value row used throughout the results.
 struct AmountRow: View {
     let label: String
