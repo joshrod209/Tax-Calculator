@@ -263,6 +263,7 @@ struct InputFormView: View {
                 Text("Estimates federal\(model.inputs.state == .CA ? " and California" : "") income tax and payroll tax, using IRS\(model.inputs.state == .CA ? " and FTB" : "") figures for \(String(year.rawValue)). Not tax advice.")
             }
         }
+        .toggleStyle(GlowToggleStyle())
         // Keep the field being edited in view above the keypad
         .onChange(of: keypad.activeID) { _, id in
             guard let id else { return }

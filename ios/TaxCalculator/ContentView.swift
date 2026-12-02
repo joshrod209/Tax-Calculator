@@ -22,7 +22,11 @@ struct ContentView: View {
                     .safeAreaInset(edge: .bottom) {
                         VStack(spacing: 10) {
                             if let result = model.result {
-                                LiveSummaryBar(result: result) { keypad.dismiss(); tab = .results }
+                                LiveSummaryBar(result: result, quiet: keypad.activeID != nil) { keypad.dismiss(); tab = .results }
+                            } else if keypad.activeID != nil {
+                                // Holds the bar's place while the first digit is typed, so the
+                                // bottom area doesn't re-lay out under the user's fingers
+                                SummaryPlaceholderBar()
                             }
                             // The Glowline keypad stands in for the system keyboard on amount fields
                             if keypad.activeID != nil {
@@ -30,7 +34,8 @@ struct ContentView: View {
                                     .transition(.move(edge: .bottom).combined(with: .opacity))
                             }
                         }
-                        .animation(.spring(response: 0.4, dampingFraction: 0.85), value: keypad.activeID == nil)
+                        // Quick and without overshoot: keys still moving under a finger miss taps
+                        .animation(.easeOut(duration: 0.2), value: keypad.activeID == nil)
                     }
                     // The keypad takes the tab bar's place while it's up
                     .toolbar(keypad.activeID == nil ? .visible : .hidden, for: .tabBar)
@@ -52,14 +57,19 @@ struct ContentView: View {
 }
 
 /// Pinned above the tab bar while editing, so the estimate is visible as you type.
+/// Glowline glass bar: one rotating spectrum rim; the bloom brightens while the take-home
+/// is changing (the change badge is up), so the light marks cause and effect.
 struct LiveSummaryBar: View {
     let result: TaxCalculationResult
+    /// The keypad is open: hold this rim still so only one light moves
+    var quiet = false
     let onTap: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var changing = false
 
     private func stat(_ label: String, _ value: String, id: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(.caption).foregroundStyle(Color.glowDim)
             Text(value).font(.headline).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .contentTransition(.numericText())
@@ -71,7 +81,7 @@ struct LiveSummaryBar: View {
         Button(action: onTap) {
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Take-Home").font(.caption).foregroundStyle(.secondary)
+                    Text("Take-Home").font(.caption).foregroundStyle(Color.glowDim)
                     Text(formatMoney(result.takeHomePay)).font(.headline).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.7)
                         .contentTransition(.numericText())
@@ -88,16 +98,16 @@ struct LiveSummaryBar: View {
                     }
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(Color.action)
+                Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(Color.glowInk)
             }
-            .foregroundStyle(.primary)
+            .foregroundStyle(Color.glowInk)
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.hairline, lineWidth: 1))
+            .glowRim(20, glow: changing ? 0.85 : 0.45, spinning: !quiet)
+            .animation(.easeOut(duration: 0.4), value: changing)
             // Floats on the bar's top edge so it never pushes the numbers around
             .overlay(alignment: .topTrailing) {
-                ChangeBadge(value: result.takeHomePay, announce: true, opaque: true)
+                ChangeBadge(value: result.takeHomePay, announce: true, glass: true) { changing = $0 }
                     .offset(x: -14, y: -11)
             }
             .padding(.horizontal)
@@ -109,6 +119,24 @@ struct LiveSummaryBar: View {
         .accessibilityLabel("Take-home \(formatMoney(result.takeHomePay)), federal income tax \(result.netIncomeTax < 0 ? "refund" : "owed") \(formatMoney(abs(result.netIncomeTax)))\(result.stateTax != nil ? ", California income tax \(formatMoney(result.stateIncomeTax))" : "")")
         .accessibilityHint("Shows full results")
         .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// The summary bar before there's anything to sum up
+struct SummaryPlaceholderBar: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Take-Home").font(.caption).foregroundStyle(Color.glowDim)
+            Text("Enter an amount to see it").font(.headline).foregroundStyle(Color.glowInk)
+                .lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .glowRim(20, spinning: false)
+        .padding(.horizontal)
+        .padding(.bottom, 6)
+        .accessibilityElement(children: .combine)
     }
 }
 

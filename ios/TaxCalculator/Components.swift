@@ -163,7 +163,8 @@ struct CurrencyField: View {
 private struct ActiveGlow: ViewModifier {
     let active: Bool
     func body(content: Content) -> some View {
-        if active { content.glowRim(12, glow: 0.4) } else { content }
+        // Static rim: the keypad's rim is the one that moves while editing
+        if active { content.glowRim(12, glow: 0.4, spinning: false) } else { content }
     }
 }
 
@@ -495,8 +496,18 @@ struct ContributionSlider: View {
                     Capsule().fill(Color.primary.opacity(0.12))
                         .frame(height: 4)
                         .padding(.horizontal, thumb / 2)
-                    Capsule().fill(Color.action)
-                        .frame(width: max(0, x(value) - thumb / 2), height: 4)
+                    // Glowline spectrum fill: the colors sit along the whole track and are
+                    // revealed up to the value, with a soft bloom underneath
+                    let filled = max(0, x(value) - thumb / 2)
+                    let spectrum = LinearGradient(colors: glowSpec, startPoint: .leading, endPoint: .trailing)
+                    spectrum
+                        .frame(width: travel, height: 6)
+                        .blur(radius: 6).opacity(0.5)
+                        .mask(alignment: .leading) { Rectangle().frame(width: filled + 8) }
+                        .offset(x: thumb / 2)
+                    spectrum
+                        .frame(width: travel, height: 4)
+                        .mask(alignment: .leading) { Capsule().frame(width: filled) }
                         .offset(x: thumb / 2)
                     ForEach(visibleStops, id: \.label) { stop in
                         Capsule().fill(Color.primary.opacity(0.55))
@@ -504,8 +515,9 @@ struct ContributionSlider: View {
                             .position(x: x(stop.value), y: geo.size.height / 2)
                     }
                     Circle()
-                        .fill(Color.white)
-                        .overlay(Circle().strokeBorder(Color.hairline, lineWidth: 1))
+                        .fill(LinearGradient(colors: [Color(hex: "16161f"), Color(hex: "0a0a10")], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .overlay(Circle().strokeBorder(AngularGradient(colors: glowSpec, center: .center), lineWidth: 1.5))
+                        .overlay(Circle().fill(Color.glowInk).frame(width: 6, height: 6))
                         .frame(width: thumb, height: thumb)
                         .position(x: x(value), y: geo.size.height / 2)
                 }
@@ -635,8 +647,10 @@ struct BracketMeter: View {
 struct ChangeBadge: View {
     let value: Double
     var announce = false
-    /// Solid background for when the badge floats over other content
-    var opaque = false
+    /// Glowline glass chip (for the summary bar): mint for increases, ink for decreases
+    var glass = false
+    /// Tells the host when a change is showing, e.g. to brighten its glow
+    var onActiveChange: ((Bool) -> Void)? = nil
 
     @State private var base: Double?
     @State private var previous: Double?
@@ -649,16 +663,17 @@ struct ChangeBadge: View {
                 Text("\(delta > 0 ? "↑ +" : "↓ −")\(formatMoney(abs(delta)))")
                     .font(.caption.weight(.semibold)).monospacedDigit()
                     .lineLimit(1).fixedSize()
-                    .foregroundStyle(delta > 0 ? Color.positive : Color.primary)
+                    .foregroundStyle(glass ? (delta > 0 ? Color(hex: "7dffc4") : Color.glowInk) : (delta > 0 ? Color.positive : Color.primary))
+                    .shadow(color: glass && delta > 0 ? Color(hex: "36e3ff").opacity(0.6) : .clear, radius: 5)
                     .padding(.horizontal, 8).padding(.vertical, 2)
-                    .background((delta > 0 ? Color.positive : Color.primary).opacity(0.12), in: Capsule())
-                    .background(opaque ? Color(.systemBackground) : .clear, in: Capsule())
-                    .overlay(opaque ? Capsule().strokeBorder(Color.hairline, lineWidth: 1) : nil)
+                    .background(glass ? AnyShapeStyle(Color(hex: "16161f")) : AnyShapeStyle((delta > 0 ? Color.positive : Color.primary).opacity(0.12)), in: Capsule())
+                    .overlay(glass ? Capsule().strokeBorder(AngularGradient(colors: glowSpec, center: .center), lineWidth: 1) : nil)
                     .transition(.opacity)
             }
         }
         .accessibilityHidden(true)
         .animation(.easeOut(duration: 0.2), value: delta == nil)
+        .onChange(of: delta == nil) { _, isNil in onActiveChange?(!isNil) }
         .onAppear { previous = value }
         .onChange(of: value) { old, new in
             if base == nil { base = previous ?? old }
@@ -702,11 +717,14 @@ let glowSpec: [Color] = ["ff9a3c", "ff4d8d", "b36bff", "5b8cff", "36e3ff", "ffd8
 struct GlowRim: ViewModifier {
     var radius: CGFloat = 22
     var glow: Double = 0.45
+    /// false holds the rim still (one light at a time: e.g. while the keypad is lit)
+    var spinning = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        TimelineView(.animation(paused: reduceMotion)) { tl in
-            let deg = reduceMotion ? 0 : tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 7) / 7 * 360
+        let still = reduceMotion || !spinning
+        TimelineView(.animation(paused: still)) { tl in
+            let deg = still ? 0 : tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 7) / 7 * 360
             let grad = AngularGradient(colors: glowSpec, center: .center, angle: .degrees(deg))
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
             content
@@ -718,5 +736,39 @@ struct GlowRim: ViewModifier {
 }
 
 extension View {
-    func glowRim(_ radius: CGFloat = 22, glow: Double = 0.45) -> some View { modifier(GlowRim(radius: radius, glow: glow)) }
+    func glowRim(_ radius: CGFloat = 22, glow: Double = 0.45, spinning: Bool = true) -> some View {
+        modifier(GlowRim(radius: radius, glow: glow, spinning: spinning))
+    }
+}
+
+/// Glow toggle (Glowline kit 2): the track fills with the spectrum and blooms when on;
+/// the knob position carries the state too, so it never relies on color alone.
+struct GlowToggleStyle: ToggleStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let on = configuration.isOn
+        let spectrum = LinearGradient(colors: glowSpec, startPoint: .leading, endPoint: .trailing)
+        HStack {
+            configuration.label
+            Spacer(minLength: 12)
+            ZStack(alignment: on ? .trailing : .leading) {
+                Capsule().fill(on ? AnyShapeStyle(spectrum) : AnyShapeStyle(Color.primary.opacity(0.12)))
+                Circle()
+                    .fill(Color.white) // white in both modes, like the system switch
+                    .overlay(Circle().strokeBorder(Color.black.opacity(0.08), lineWidth: 0.5))
+                    .padding(2)
+            }
+            .frame(width: 51, height: 31)
+            .background(Capsule().fill(spectrum).blur(radius: 8).opacity(on ? 0.55 : 0))
+            .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.7), value: on)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { configuration.isOn.toggle() }
+        .sensoryFeedback(.selection, trigger: on)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(on ? "On" : "Off")
+        .accessibilityAction { configuration.isOn.toggle() }
+    }
 }
