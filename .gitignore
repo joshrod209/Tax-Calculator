@@ -15,3 +15,4 @@ ios/build-device/
 ios/TaxEngine/.build/
 ios/TaxEngine/.swiftpm/
 xcuserdata/
+.next-ring
