@@ -13,10 +13,11 @@ struct InputFormView: View {
         ScrollViewReader { proxy in
         Form {
             Section("Basics") {
-                Picker("Tax Year", selection: $model.inputs.year) {
-                    ForEach(getAvailableYears()) { Text(String($0.rawValue)).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                GlowSegmented(
+                    title: "Tax Year",
+                    options: getAvailableYears().map { (value: $0, label: String($0.rawValue)) },
+                    selection: $model.inputs.year
+                )
                 .accessibilityIdentifier("taxYear")
 
                 Picker("Filing Status", selection: $model.inputs.filingStatus) {
@@ -37,6 +38,8 @@ struct InputFormView: View {
                 Toggle("Age 50 or Older", isOn: $model.inputs.isAge50Plus)
                 Toggle("Age 65 or Older", isOn: $model.inputs.isAge65Plus)
             }
+            .listRowBackground(Color.glowCell)
+            .listRowSeparatorTint(Color.glowLine)
 
             if model.isJoint {
                 Section {
@@ -53,6 +56,8 @@ struct InputFormView: View {
                 } footer: {
                     Text("Only affects Social Security tax, which stops at a yearly wage cap for each worker. Leave at $0 if one of you earns it all.")
                 }
+                .listRowBackground(Color.glowCell)
+                .listRowSeparatorTint(Color.glowLine)
             }
 
             Section {
@@ -65,6 +70,8 @@ struct InputFormView: View {
             } footer: {
                 Text("\(formatMoney(data.childTaxCredit)) per child, \(formatMoney(data.otherDependentCredit)) per other dependent.")
             }
+            .listRowBackground(Color.glowCell)
+            .listRowSeparatorTint(Color.glowLine)
 
             Section {
                 Toggle("You're Covered by a Workplace Plan", isOn: $model.inputs.isCoveredByEmployerPlan)
@@ -110,6 +117,8 @@ struct InputFormView: View {
             } footer: {
                 Text("Workplace plan coverage affects whether Traditional IRA contributions are deductible.")
             }
+            .listRowBackground(Color.glowCell)
+            .listRowSeparatorTint(Color.glowLine)
 
             Section {
                 VStack(spacing: 10) {
@@ -167,6 +176,8 @@ struct InputFormView: View {
                         .foregroundStyle(.orange)
                 }
             }
+            .listRowBackground(Color.glowCell)
+            .listRowSeparatorTint(Color.glowLine)
 
             Section("Health & Other Deductions") {
                 Picker("HSA Coverage", selection: $model.inputs.hsaCoverageType) {
@@ -221,6 +232,8 @@ struct InputFormView: View {
                     limit: data.educatorExpensesLimit
                 )
             }
+            .listRowBackground(Color.glowCell)
+            .listRowSeparatorTint(Color.glowLine)
 
             Section {
                 let separate = model.inputs.filingStatus == .marriedSeparately
@@ -256,14 +269,21 @@ struct InputFormView: View {
             } footer: {
                 Text("Federal deductions for 2025–2028 that phase out at higher incomes\(model.inputs.state == .CA ? ". California doesn't allow them." : ".")")
             }
+            .listRowBackground(Color.glowCell)
+            .listRowSeparatorTint(Color.glowLine)
 
             Section {
                 Button("Reset All Fields", role: .destructive) { keypad.dismiss(); model.reset() }
             } footer: {
                 Text("Estimates federal\(model.inputs.state == .CA ? " and California" : "") income tax and payroll tax, using IRS\(model.inputs.state == .CA ? " and FTB" : "") figures for \(String(year.rawValue)). Not tax advice.")
             }
+            .listRowBackground(Color.glowCell)
+            .listRowSeparatorTint(Color.glowLine)
         }
         .toggleStyle(GlowToggleStyle())
+        // Glowline ground behind the form; rows sit on dark glass cells with hairlines
+        .scrollContentBackground(.hidden)
+        .background(Color.glowGround)
         // Keep the field being edited in view above the keypad
         .onChange(of: keypad.activeID) { _, id in
             guard let id else { return }

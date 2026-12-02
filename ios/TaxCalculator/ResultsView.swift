@@ -42,7 +42,7 @@ struct ResultsView: View {
                 .padding(.top, 80)
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.glowGround)
     }
 }
 
@@ -168,7 +168,7 @@ struct BreakdownCard: View {
                 )
             }
             .padding(14)
-            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .background(Color.glowRaised, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
 
             if !breakdown.isEmpty {
                 BracketDisclosure(title: "Federal Bracket Breakdown", breakdown: breakdown, isExpanded: $showBrackets)
@@ -185,7 +185,7 @@ struct BreakdownCard: View {
                     .accessibilityIdentifier("payrollTax")
             }
             .padding(14)
-            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .background(Color.glowRaised, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
 
             if let ca = result.stateTax {
                 VStack(spacing: 10) {
@@ -212,7 +212,7 @@ struct BreakdownCard: View {
                     }
                 }
                 .padding(14)
-                .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .background(Color.glowRaised, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
 
             if !caBreakdown.isEmpty {
