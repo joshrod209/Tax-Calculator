@@ -1,5 +1,8 @@
 import type { Config } from 'tailwindcss'
 
+// Colors come from CSS variables in app/globals.css so light and dark mode share one set of names.
+const token = (name: string) => `rgb(var(--${name}) / <alpha-value>)`
+
 const config: Config = {
   content: [
     './pages/**/*.{js,ts,jsx,tsx,mdx}',
@@ -9,12 +12,25 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['var(--font-inter)', 'Inter', 'sans-serif'],
-        mono: ['var(--font-space-mono)', 'Space Mono', 'monospace'],
+        sans: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Text"', '"Segoe UI"', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif'],
+      },
+      colors: {
+        bg: token('bg'),
+        surface: token('surface'),
+        fill: token('fill'),
+        segment: token('segment'),
+        label: token('label'),
+        secondary: token('secondary'),
+        tertiary: token('tertiary'),
+        separator: token('separator'),
+        accent: token('accent'),
+        switch: token('switch'),
+        positive: token('positive'),
+        negative: token('negative'),
+        warning: token('warning'),
       },
     },
   },
   plugins: [],
 }
 export default config
-

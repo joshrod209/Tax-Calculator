@@ -2,44 +2,83 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Apple-style system palette. Values are "R G B" so Tailwind can add alpha. */
 :root {
-  --font-inter: 'Inter', sans-serif;
-  --font-space-mono: 'Space Mono', monospace;
+  color-scheme: light dark;
+  --bg: 242 242 247;
+  --surface: 255 255 255;
+  --fill: 118 118 128;
+  --segment: 255 255 255;
+  --label: 0 0 0;
+  --secondary: 110 110 115;
+  --tertiary: 174 174 178;
+  --separator: 198 198 200;
+  --accent: 0 102 204;
+  --switch: 52 199 89;
+  --positive: 36 138 61;
+  --negative: 215 0 21;
+  --warning: 178 80 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: 0 0 0;
+    --surface: 28 28 30;
+    --fill: 118 118 128;
+    --segment: 99 99 102;
+    --label: 255 255 255;
+    --secondary: 152 152 159;
+    --tertiary: 99 99 102;
+    --separator: 56 56 58;
+    --accent: 10 132 255;
+    --switch: 48 209 88;
+    --positive: 48 209 88;
+    --negative: 255 69 58;
+    --warning: 255 159 10;
+  }
 }
 
 body {
-  background-color: #F9FAFB;
+  background-color: rgb(var(--bg));
+  color: rgb(var(--label));
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
 }
 
-input[type=number]::-webkit-inner-spin-button, 
-input[type=number]::-webkit-outer-spin-button { 
-  -webkit-appearance: none; 
-  margin: 0; 
+input[type=number]::-webkit-inner-spin-button,
+input[type=number]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type=number] {
+  -moz-appearance: textfield;
 }
 
-/* Smooth transitions for all interactive elements */
-* {
-  transition-property: color, background-color, border-color, opacity, transform;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
-  transition-duration: 150ms;
+/* Inset grouped list: hairline separators that start after the leading padding, like iOS. */
+.ios-list > * {
+  position: relative;
+}
+.ios-list > * + *::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 0;
+  height: 1px;
+  transform: scaleY(0.5);
+  transform-origin: top;
+  background: rgb(var(--separator));
 }
 
-/* Mobile optimizations */
-@media (max-width: 768px) {
-  /* Larger touch targets on mobile */
-  button, input, select, label {
-    min-height: 44px;
-  }
-  
-  /* Better spacing on mobile */
-  .space-y-6 > * + * {
-    margin-top: 1.5rem;
-  }
-}
-
-/* Focus visible for accessibility */
 :focus-visible {
-  outline: 2px solid #6366f1;
+  outline: 2px solid rgb(var(--accent));
   outline-offset: 2px;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

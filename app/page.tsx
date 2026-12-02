@@ -2,7 +2,7 @@ import Calculator from '@/components/Calculator'
 
 export default function Home() {
   return (
-    <main className="text-slate-900 font-sans p-4 md:p-8 min-h-screen">
+    <main className="min-h-screen px-4 pb-28 pt-8 md:px-8 lg:pb-12">
       <Calculator />
     </main>
   )
