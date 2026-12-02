@@ -42,6 +42,7 @@ struct ContentView: View {
             .tabItem { Label("Results", systemImage: "chart.pie") }
             .tag(Tab.results)
         }
+        .tint(Color.action)
     }
 }
 
@@ -53,7 +54,7 @@ struct LiveSummaryBar: View {
 
     private func stat(_ label: String, _ value: String, id: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(.white.opacity(0.8))
+            Text(label).font(.caption).foregroundStyle(.secondary)
             Text(value).font(.headline).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .contentTransition(.numericText())
@@ -76,12 +77,13 @@ struct LiveSummaryBar: View {
                     }
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.subheadline.bold())
+                Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(Color.action)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
-            .background(Color.brand, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.hairline, lineWidth: 1))
             .padding(.horizontal)
             .padding(.bottom, 6)
             .animation(.snappy, value: result.takeHomePay)

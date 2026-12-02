@@ -2,45 +2,62 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Apple-style system palette. Values are "R G B" so Tailwind can add alpha. */
+/*
+ * Theme from DESIGN.md (Apple design analysis). Values are "R G B" so Tailwind can add alpha.
+ * One interactive color (Action Blue), parchment + white surfaces, near-black ink,
+ * near-black tile for the summary, hairline borders, no decorative shadows or gradients.
+ */
 :root {
   color-scheme: light dark;
-  --bg: 242 242 247;
-  --surface: 255 255 255;
-  --fill: 118 118 128;
+  --bg: 245 245 247;          /* canvas-parchment #f5f5f7 */
+  --surface: 255 255 255;     /* canvas #ffffff */
+  --fill: 118 118 128;        /* control fills, used at low alpha */
   --segment: 255 255 255;
-  --label: 0 0 0;
-  --secondary: 110 110 115;
-  --tertiary: 174 174 178;
-  --separator: 198 198 200;
-  --accent: 0 102 204;
-  --switch: 52 199 89;
-  --positive: 36 138 61;
-  --negative: 215 0 21;
-  --warning: 178 80 0;
+  --label: 29 29 31;          /* ink #1d1d1f */
+  --secondary: 110 110 115;   /* #6e6e73: ink-muted-48 (#7a7a7a) is 3.9:1 on parchment, too faint for small text */
+  --tertiary: 122 122 122;    /* ink-muted-48 #7a7a7a: placeholders and disabled only */
+  --separator: 224 224 224;   /* hairline #e0e0e0 */
+  --accent: 0 102 204;        /* primary / Action Blue #0066cc */
+  --focus: 0 113 227;         /* primary-focus #0071e3 */
+  --switch: 0 102 204;        /* the single accent carries every interactive state */
+  --button: 0 102 204;        /* filled pill CTA: Action Blue in both modes (white text 5.6:1) */
+  --positive: 30 122 52;      /* #1e7a34, status text only (4.96:1 on parchment) */
+  --negative: 192 20 27;
+  --warning: 154 74 0;
+  --tile: 39 39 41;           /* surface-tile-1 #272729 */
+  --on-tile: 255 255 255;
+  --on-tile-muted: 204 204 204; /* body-muted #cccccc */
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: 0 0 0;
-    --surface: 28 28 30;
+    --bg: 0 0 0;              /* surface-black */
+    --surface: 37 37 39;      /* surface-tile-3 #252527 */
     --fill: 118 118 128;
     --segment: 99 99 102;
-    --label: 255 255 255;
-    --secondary: 152 152 159;
-    --tertiary: 99 99 102;
+    --label: 255 255 255;     /* body-on-dark */
+    --secondary: 204 204 204; /* body-muted #cccccc */
+    --tertiary: 122 122 122;
     --separator: 56 56 58;
-    --accent: 10 132 255;
-    --switch: 48 209 88;
+    --accent: 41 151 255;     /* primary-on-dark / Sky Link Blue #2997ff */
+    --focus: 41 151 255;
+    --switch: 41 151 255;
+    --button: 0 102 204;
     --positive: 48 209 88;
     --negative: 255 69 58;
     --warning: 255 159 10;
+    --tile: 42 42 44;         /* surface-tile-2 #2a2a2c, a step up from the cards */
+    --on-tile: 255 255 255;
+    --on-tile-muted: 204 204 204;
   }
 }
 
 body {
   background-color: rgb(var(--bg));
   color: rgb(var(--label));
+  font-size: 17px;            /* typography.body */
+  line-height: 1.47;
+  letter-spacing: -0.022em;   /* -0.374px at 17px */
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
@@ -54,7 +71,7 @@ input[type=number] {
   -moz-appearance: textfield;
 }
 
-/* Inset grouped list: hairline separators that start after the leading padding, like iOS. */
+/* Inset grouped list: hairline separators that start after the leading padding. */
 .ios-list > * {
   position: relative;
 }
@@ -62,7 +79,7 @@ input[type=number] {
   content: '';
   position: absolute;
   top: 0;
-  left: 16px;
+  left: 17px;
   right: 0;
   height: 1px;
   transform: scaleY(0.5);
@@ -70,8 +87,16 @@ input[type=number] {
   background: rgb(var(--separator));
 }
 
+/* DESIGN.md: the system-wide press micro-interaction */
+.press {
+  transition: transform 120ms ease-out;
+}
+.press:active {
+  transform: scale(0.95);
+}
+
 :focus-visible {
-  outline: 2px solid rgb(var(--accent));
+  outline: 2px solid rgb(var(--focus));
   outline-offset: 2px;
 }
 
@@ -80,5 +105,8 @@ input[type=number] {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .press:active {
+    transform: none;
   }
 }

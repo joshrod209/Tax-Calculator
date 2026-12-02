@@ -114,7 +114,7 @@ struct AmountRow: View {
                 .foregroundStyle(emphasized ? .primary : .secondary)
             Spacer()
             Text(value)
-                .fontWeight(emphasized ? .bold : .semibold)
+                .fontWeight(.semibold)
                 .foregroundStyle(valueColor)
                 .monospacedDigit()
         }
@@ -131,20 +131,21 @@ struct Card<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Label(title, systemImage: systemImage)
-                .font(.caption.weight(.bold))
-                .textCase(.uppercase)
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
             content
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        // DESIGN.md store-utility-card: 18pt radius, hairline border, no shadow
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.hairline, lineWidth: 1))
     }
 }
 
 /// Tinted call-out used for recommendations and tips.
 struct Callout<Content: View>: View {
-    var tint: Color = .indigo
+    var tint: Color = .gray
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -152,12 +153,20 @@ struct Callout<Content: View>: View {
             .font(.subheadline)
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
     }
 }
 
 extension Color {
-    static let brand = Color(red: 0.19, green: 0.18, blue: 0.51) // indigo-900, as on the web
+    // DESIGN.md tokens
+    /// Near-black summary tile: surface-tile-1 #272729 (light), surface-tile-2 #2a2a2c (dark, a step up from black)
+    static let tile = adaptive(light: UIColor(red: 0.153, green: 0.153, blue: 0.161, alpha: 1), dark: UIColor(red: 0.165, green: 0.165, blue: 0.173, alpha: 1))
+    /// body-muted #cccccc, secondary text on the tile (9.3:1)
+    static let onTileMuted = Color(red: 0.8, green: 0.8, blue: 0.8)
+    /// Action Blue #0066cc (light) / Sky Link Blue #2997ff (dark): the single interactive color
+    static let action = adaptive(light: UIColor(red: 0.0, green: 0.4, blue: 0.8, alpha: 1), dark: UIColor(red: 0.161, green: 0.592, blue: 1.0, alpha: 1))
+    /// hairline #e0e0e0 (light); system separator in dark
+    static let hairline = adaptive(light: UIColor(red: 0.878, green: 0.878, blue: 0.878, alpha: 1), dark: .separator)
 
     // Status colors for text. The system greens, oranges and reds are too light on white
     // (#34C759 is 2.2:1), so light mode uses darker shades that clear 4.5:1 on white,
@@ -166,8 +175,6 @@ extension Color {
     static let caution = adaptive(light: UIColor(red: 0.604, green: 0.290, blue: 0.0, alpha: 1), dark: .systemOrange)   // #9A4A00, 6.3:1
     static let negative = adaptive(light: UIColor(red: 0.753, green: 0.078, blue: 0.106, alpha: 1), dark: .systemRed)   // #C0141B, 6.3:1
     static let info = adaptive(light: UIColor(red: 0.0, green: 0.349, blue: 0.780, alpha: 1), dark: .systemBlue)        // #0059C7, 6.5:1
-    /// Indigo text that stays readable in both modes (brand is too dark on black)
-    static let brandText = adaptive(light: UIColor(red: 0.19, green: 0.18, blue: 0.51, alpha: 1), dark: UIColor(red: 0.62, green: 0.60, blue: 1.0, alpha: 1))
 
     private static func adaptive(light: UIColor, dark: UIColor) -> Color {
         Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light })

@@ -41,15 +41,15 @@ export default function Calculator() {
         <button
           type="button"
           onClick={() => document.getElementById('results')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-          className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between border-t border-separator bg-surface/80 px-5 pb-[calc(env(safe-area-inset-bottom)+12px)] pt-3 text-left backdrop-blur-xl lg:hidden"
+          className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between border-t border-separator bg-bg/80 px-8 pb-[calc(env(safe-area-inset-bottom)+12px)] pt-3 text-left backdrop-blur-[20px] backdrop-saturate-[1.8] lg:hidden"
           aria-label={`Take-home pay ${formatMoney(takeHome)}. Show full results`}
         >
           <span>
-            <span className="block text-[13px] text-secondary">Take-home pay</span>
-            <span className="block text-[22px] font-bold tabular-nums text-label">{formatMoney(takeHome)}</span>
+            <span className="block text-[14px] text-secondary">Take-home pay</span>
+            <span className="block font-display text-[21px] font-semibold tabular-nums text-label">{formatMoney(takeHome)}</span>
           </span>
           <span className="text-right">
-            <span className="block text-[13px] text-secondary">{isRefund ? 'Federal refund' : 'Federal tax'}</span>
+            <span className="block text-[14px] text-secondary">{isRefund ? 'Federal refund' : 'Federal tax'}</span>
             <span className={`block text-[17px] font-semibold tabular-nums ${isRefund ? 'text-positive' : 'text-label'}`}>{formatMoney(Math.abs(results.netIncomeTax))}</span>
           </span>
         </button>

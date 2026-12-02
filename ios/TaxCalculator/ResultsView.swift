@@ -69,9 +69,10 @@ struct SummaryCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Estimated Take-Home Pay")
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.white.opacity(0.8))
+                    .foregroundStyle(Color.onTileMuted)
                 Text(formatMoney(result.takeHomePay))
-                    .font(.system(size: heroSize, weight: .bold, design: .rounded))
+                    .font(.system(size: heroSize, weight: .semibold))
+                    .tracking(-0.28)
                     .monospacedDigit()
                     .minimumScaleFactor(0.5)
                     .lineLimit(1)
@@ -85,15 +86,15 @@ struct SummaryCard: View {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
                 ForEach(stats, id: \.id) { stat in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(stat.label).font(.caption).foregroundStyle(.white.opacity(0.8))
+                        Text(stat.label).font(.caption).foregroundStyle(Color.onTileMuted)
                         Text(stat.value)
-                            .font(.title3.bold()).monospacedDigit()
+                            .font(.title3.weight(.semibold)).monospacedDigit()
                             .lineLimit(1).minimumScaleFactor(0.6)
                             .accessibilityIdentifier(stat.id)
                     }
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                     .accessibilityElement(children: .combine)
                 }
             }
@@ -101,7 +102,7 @@ struct SummaryCard: View {
         .foregroundStyle(.white)
         .padding(22)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.brand, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(Color.tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .animation(.snappy, value: result.takeHomePay)
     }
 }
@@ -163,7 +164,7 @@ struct BreakdownCard: View {
                 )
             }
             .padding(14)
-            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
 
             VStack(spacing: 10) {
                 AmountRow(label: "Social Security (6.2%)", value: formatMoney(result.socialSecurityTax))
@@ -176,7 +177,7 @@ struct BreakdownCard: View {
                     .accessibilityIdentifier("payrollTax")
             }
             .padding(14)
-            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
 
             if let ca = result.stateTax {
                 VStack(spacing: 10) {
@@ -203,7 +204,7 @@ struct BreakdownCard: View {
                     }
                 }
                 .padding(14)
-                .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
 
             if !breakdown.isEmpty {
@@ -213,7 +214,7 @@ struct BreakdownCard: View {
                             HStack(alignment: .firstTextBaseline) {
                                 Text("\(b.ratePercent)%")
                                     .fontWeight(.semibold)
-                                    .foregroundStyle(b.isActive ? Color.brandText : .primary)
+                                    .foregroundStyle(b.isActive ? Color.action : .primary)
                                     .frame(width: 44, alignment: .leading)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(formatMoney(b.incomeInBracket)).monospacedDigit()
@@ -251,7 +252,7 @@ struct IRACard: View {
     let isSpouse: Bool
 
     private var rec: IRAContributionRecommendations { recommendation.recommendations }
-    private var tint: Color { .brandText }
+    private var tint: Color { .gray }
 
     var body: some View {
         Card(title: title, systemImage: "info.circle") {
@@ -260,8 +261,7 @@ struct IRACard: View {
                     Text(isSpouse ? "Spouse Deductible Amount" : "Your Deductible Amount")
                         .font(.subheadline.weight(.semibold))
                     Text(formatMoney(markedNonDeductible ? 0 : info.deductibleAmount))
-                        .font(.title3.bold())
-                        .foregroundStyle(tint)
+                        .font(.title3.weight(.semibold))
                     status
                         .font(.caption)
                 }
@@ -278,7 +278,7 @@ struct IRACard: View {
 
             if rec.recommendedTrad > 0 {
                 Callout(tint: tint) {
-                    Text("Recommended Contribution Strategy").font(.caption.weight(.semibold)).foregroundStyle(tint)
+                    Text("Recommended Contribution Strategy").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     Text("Put **\(formatMoney(rec.recommendedTrad))** in a Traditional IRA")
                     if rec.recommendedRoth > 0 {
                         Text("Put **\(formatMoney(rec.recommendedRoth))** in a Roth IRA")

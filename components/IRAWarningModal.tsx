@@ -44,32 +44,30 @@ export default function IRAWarningModal({
         aria-modal="true"
         aria-labelledby="ira-alert-title"
         aria-describedby="ira-alert-body"
-        className="w-full max-w-[320px] overflow-hidden rounded-2xl bg-surface text-center shadow-2xl"
+        className="w-full max-w-[360px] rounded-ds-lg border border-separator bg-surface p-6 text-center"
       >
-        <div className="px-5 pb-4 pt-5">
-          <h2 id="ira-alert-title" className="text-[17px] font-semibold text-label">IRA Not Deductible</h2>
-          <div id="ira-alert-body" className="mt-1.5 space-y-2 text-[13px] leading-snug text-label">
-            <p>
-              At {formatMoney(magi)} of income (MAGI), {whose.toLowerCase()} Traditional IRA contributions won&apos;t lower the tax bill.
-            </p>
-            <p className="text-secondary">
-              {rothEligible
-                ? 'A Roth IRA may be a better fit.'
-                : 'You can still contribute after tax and convert to a Roth (a backdoor Roth).'}
-            </p>
-          </div>
+        <h2 id="ira-alert-title" className="font-display text-[21px] font-semibold leading-[1.19] text-label">IRA Not Deductible</h2>
+        <div id="ira-alert-body" className="mt-2 space-y-2 text-[17px] leading-[1.47] text-label">
+          <p>
+            At {formatMoney(magi)} of income (MAGI), {whose.toLowerCase()} Traditional IRA contributions won&apos;t lower the tax bill.
+          </p>
+          <p className="text-[14px] leading-[1.43] text-secondary">
+            {rothEligible
+              ? 'A Roth IRA may be a better fit.'
+              : 'You can still contribute after tax and convert to a Roth (a backdoor Roth).'}
+          </p>
         </div>
-        <div className="border-t border-separator">
+        <div className="mt-6 flex flex-col gap-3">
           <button
             ref={primaryRef}
             onClick={onClose}
-            className="h-11 w-full text-[17px] font-semibold text-accent hover:bg-fill/10"
+            className="press h-11 w-full rounded-full bg-button px-[22px] text-[17px] text-white"
           >
             Keep as Non-Deductible
           </button>
           <button
             onClick={onClearInput}
-            className="h-11 w-full border-t border-separator text-[17px] text-accent hover:bg-fill/10"
+            className="press h-11 w-full rounded-full border border-accent px-[22px] text-[17px] text-accent"
           >
             Clear Amount
           </button>

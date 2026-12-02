@@ -79,7 +79,7 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
   if (!results || !inputs.filingStatus) {
     return (
       <div className="lg:sticky lg:top-8">
-        <div className="rounded-xl bg-surface px-6 py-10 text-center">
+        <div className="rounded-ds-lg border border-separator bg-surface px-6 py-12 text-center">
           <p className="text-[17px] font-semibold text-label">Your estimate shows up here</p>
           <p className="mx-auto mt-1 max-w-xs text-[15px] text-secondary">
             Choose a filing status and enter your income to start.
@@ -113,29 +113,29 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
   return (
     <div className="space-y-8 lg:sticky lg:top-8" data-results-section id="results">
       {/* Summary */}
-      <section className="rounded-xl bg-surface p-5" aria-live="polite">
-        <p className="text-[15px] text-secondary">Estimated take-home pay</p>
-        <p className="mt-1 text-[44px] font-bold leading-none tracking-tight tabular-nums text-label sm:text-5xl">
+      <section className="rounded-ds-lg bg-tile p-6 text-on-tile" aria-live="polite">
+        <p className="text-[17px] text-on-tile-muted">Estimated take-home pay</p>
+        <p className="mt-1 font-display text-[44px] font-semibold leading-[1.07] tracking-[-0.005em] tabular-nums sm:text-[56px]">
           {formatMoney(takeHome)}
         </p>
-        <p className="mt-2 text-[15px] text-secondary tabular-nums">About {formatMoney(takeHome / 12)} a month</p>
-        <div className={`mt-5 grid border-t border-separator pt-4 ${ca ? 'grid-cols-3' : 'grid-cols-2'}`}>
+        <p className="mt-2 text-[17px] text-on-tile-muted tabular-nums">About {formatMoney(takeHome / 12)} a month</p>
+        <div className={`mt-6 grid border-t border-white/15 pt-4 ${ca ? 'grid-cols-3' : 'grid-cols-2'}`}>
           <div>
-            <p className="text-[13px] text-secondary">{federalLabel}</p>
-            <p className={`mt-0.5 text-[20px] font-semibold tabular-nums ${isRefund ? 'text-positive' : 'text-label'}`}>{formatMoney(Math.abs(results.netIncomeTax))}</p>
+            <p className="text-[14px] text-on-tile-muted">{federalLabel}</p>
+            <p className="mt-0.5 text-[21px] font-semibold tabular-nums">{formatMoney(Math.abs(results.netIncomeTax))}</p>
           </div>
           {ca && (
-            <div className="border-l border-separator pl-3">
-              <p className="text-[13px] text-secondary">California</p>
-              <p className="mt-0.5 text-[20px] font-semibold tabular-nums text-label">{formatMoney(results.stateIncomeTax)}</p>
+            <div className="border-l border-white/15 pl-3">
+              <p className="text-[14px] text-on-tile-muted">California</p>
+              <p className="mt-0.5 text-[21px] font-semibold tabular-nums">{formatMoney(results.stateIncomeTax)}</p>
             </div>
           )}
-          <div className={`border-l border-separator ${ca ? 'pl-3' : 'pl-4'}`}>
-            <p className="text-[13px] text-secondary">Effective rate</p>
-            <p className="mt-0.5 text-[20px] font-semibold tabular-nums text-label">{formatPercentage(results.effectiveRate)}</p>
+          <div className={`border-l border-white/15 ${ca ? 'pl-3' : 'pl-4'}`}>
+            <p className="text-[14px] text-on-tile-muted">Effective rate</p>
+            <p className="mt-0.5 text-[21px] font-semibold tabular-nums">{formatPercentage(results.effectiveRate)}</p>
           </div>
         </div>
-        <p className="mt-3 text-[13px] text-secondary">After income tax, payroll tax{ca ? ', SDI' : ''} and what you set aside for retirement and health accounts.</p>
+        <p className="mt-4 text-[14px] leading-[1.43] text-on-tile-muted">After income tax, payroll tax{ca ? ', SDI' : ''} and what you set aside for retirement and health accounts.</p>
       </section>
 
       {/* Breakdown */}
