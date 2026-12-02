@@ -273,4 +273,18 @@ final class TaxEngineTests: XCTestCase {
         XCTAssertEqual(formatCurrency(1_192.56), "$1,192.56")
         XCTAssertEqual(formatPercentage(13.449), "13.4%")
     }
+
+    func testCaliforniaBracketBreakdownAddsUp() {
+        for year in TaxYear.allCases {
+            for status in FilingStatus.allCases {
+                for taxable in [0.0, 30, 11079, 50000, 99999, 150000, 400000, 800000, 2_000_000] {
+                    let rows = californiaBracketBreakdown(year: year, filingStatus: status, taxable: taxable)
+                    let total = rows.reduce(0) { $0 + $1.taxInBracket }
+                    XCTAssertEqual(total, californiaScheduleTax(year: year, filingStatus: status, taxable: taxable), accuracy: 0.05, "\(year) \(status) \(taxable)")
+                    XCTAssertEqual(rows.filter(\.isActive).count, 1)
+                    XCTAssertEqual(rows.reduce(0) { $0 + $1.incomeInBracket }, taxable, accuracy: 0.001)
+                }
+            }
+        }
+    }
 }

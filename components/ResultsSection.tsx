@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useTaxCalculator } from '@/hooks/useTaxCalculator'
 import { formatMoney, formatPercentage, calculateTaxBracketBreakdown, bracketPosition, type BracketPosition } from '@/lib/utils'
-import { isCaliforniaProvisional } from '@/lib/state-tax'
+import { isCaliforniaProvisional, californiaBracketBreakdown } from '@/lib/state-tax'
 import { Group, ValueRow, DisclosureRow, RollingNumber, ChangeBadge, useChangeBurst } from './ui'
 
 const minus = (n: number) => (n > 0 ? `−${formatMoney(n)}` : formatMoney(0))
@@ -125,6 +125,7 @@ function BracketMeter({ position: p }: { position: BracketPosition }) {
 export default function ResultsSection({ calculator }: ResultsSectionProps) {
   const { inputs, results, iraRecommendations, spouseIraRecommendations } = calculator
   const [showBrackets, setShowBrackets] = useState(false)
+  const [showCaBrackets, setShowCaBrackets] = useState(false)
   // Hooks run before the empty-state return
   const { delta } = useChangeBurst(results && inputs.filingStatus ? results.takeHomePay : null)
 
@@ -149,6 +150,9 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
   const isRefund = results.netIncomeTax < 0
   const federalLabel = isRefund ? 'Federal refund' : 'Federal tax'
   const ca = results.stateTax
+  const caBreakdown = ca ? californiaBracketBreakdown(inputs.year, inputs.filingStatus, ca.taxableIncome) : []
+  // "22%" for whole rates, "9.3%" for California's decimal ones
+  const rateLabel = (rate: number) => `${+(rate * 100).toFixed(1)}%`
   const hasAdditionalMedicare = results.medicareTax > results.payrollWages * 0.0145 + 0.005
   const tips = [
     results.potentialSavings401k && hasSavings(results.potentialSavings401k) && {
@@ -260,6 +264,17 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
             detail={`SDI, ${formatPercentage(results.statePayrollTax / Math.max(1, results.payrollWages) * 100)} of wages`}
             value={formatMoney(results.statePayrollTax)}
           />
+          {caBreakdown.length > 0 && (
+            <DisclosureRow label="Tax by bracket" open={showCaBrackets} onToggle={() => setShowCaBrackets(v => !v)} />
+          )}
+          {showCaBrackets && caBreakdown.map(b => (
+            <ValueRow
+              key={b.rate}
+              label={<span className={b.isActive ? 'font-semibold text-accent' : ''}>{rateLabel(b.rate)}</span>}
+              detail={`${formatMoney(b.incomeInBracket)} taxed · ${formatMoney(b.min)}–${b.max === 999999999 ? 'up' : formatMoney(b.max)}`}
+              value={formatMoney(b.taxInBracket)}
+            />
+          ))}
         </Group>
       )}
 

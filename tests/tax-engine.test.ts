@@ -8,7 +8,7 @@ import { calculateTax, type TaxInputs } from '../lib/tax-calculations';
 import { calculateTaxBracketBreakdown } from '../lib/utils';
 import { checkRothIRAEligibility } from '../lib/ira-calculations';
 import { TAX_YEAR_DATA, type FilingStatus, type TaxYear } from '../lib/data';
-import { CALIFORNIA_DATA, calculateStateTax, californiaScheduleTax } from '../lib/state-tax';
+import { CALIFORNIA_DATA, calculateStateTax, californiaScheduleTax, californiaBracketBreakdown } from '../lib/state-tax';
 
 interface FixtureCase {
     name: string;
@@ -141,6 +141,21 @@ test('bracket tables are internally consistent', () => {
                 if (b.max !== Infinity) taxBelow += (b.max - previousMax) * b.rate;
                 previousMax = b.max;
             });
+        }
+    }
+});
+
+test('California bracket rows add up to the rate-schedule tax', () => {
+    const statuses: FilingStatus[] = ['single', 'marriedJointly', 'headOfHousehold', 'marriedSeparately'];
+    for (const year of [2025, 2026, 2027] as TaxYear[]) {
+        for (const status of statuses) {
+            for (const taxable of [0, 30, 11079, 50000, 99999, 150000, 400000, 800000, 2000000]) {
+                const rows = californiaBracketBreakdown(year, status, taxable);
+                const total = rows.reduce((sum, r) => sum + r.taxInBracket, 0);
+                assert.ok(Math.abs(total - californiaScheduleTax(year, status, taxable)) < 0.05, `${year} ${status} ${taxable}`);
+                assert.equal(rows.filter(r => r.isActive).length, 1);
+                assert.equal(rows.reduce((sum, r) => sum + r.incomeInBracket, 0), taxable);
+            }
         }
     }
 });

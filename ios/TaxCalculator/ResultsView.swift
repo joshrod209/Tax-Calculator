@@ -9,7 +9,7 @@ struct ResultsView: View {
             if let result = model.result {
                 VStack(spacing: 16) {
                     SummaryCard(result: result)
-                    BreakdownCard(result: result, breakdown: model.bracketBreakdown)
+                    BreakdownCard(result: result, breakdown: model.bracketBreakdown, caBreakdown: model.californiaBreakdown)
                     if let rec = model.iraRecommendation {
                         IRACard(
                             title: "Traditional IRA Eligibility",
@@ -111,7 +111,9 @@ struct BreakdownCard: View {
     @Environment(CalculatorModel.self) private var model
     let result: TaxCalculationResult
     let breakdown: [TaxBracketBreakdown]
+    let caBreakdown: [TaxBracketBreakdown]
     @State private var showBrackets = false
+    @State private var showCABrackets = false
 
     private var hasCredits: Bool { result.dependentCredit > 0 || result.refundableChildCredit > 0 }
 
@@ -168,6 +170,10 @@ struct BreakdownCard: View {
             .padding(14)
             .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
 
+            if !breakdown.isEmpty {
+                BracketDisclosure(title: "Federal Bracket Breakdown", breakdown: breakdown, isExpanded: $showBrackets)
+            }
+
             VStack(spacing: 10) {
                 AmountRow(label: "Social Security (6.2%)", value: formatMoney(result.socialSecurityTax))
                 AmountRow(
@@ -209,39 +215,56 @@ struct BreakdownCard: View {
                 .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
 
-            if !breakdown.isEmpty {
-                DisclosureGroup("Tax Bracket Breakdown", isExpanded: $showBrackets) {
-                    VStack(spacing: 8) {
-                        ForEach(breakdown) { b in
-                            HStack(alignment: .firstTextBaseline) {
-                                Text("\(b.ratePercent)%")
-                                    .fontWeight(.semibold)
-                                    .foregroundStyle(b.isActive ? Color.action : .primary)
-                                    .frame(width: 44, alignment: .leading)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(formatMoney(b.incomeInBracket)).monospacedDigit()
-                                    Text("\(formatMoney(b.min)) – \(b.isTopBracket ? "∞" : formatMoney(b.max))")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Text(formatMoney(b.taxInBracket)).fontWeight(.semibold).monospacedDigit()
-                            }
-                            .font(.subheadline)
-                            .padding(.vertical, 4)
-                        }
-                        Divider()
-                        AmountRow(
-                            label: "Total (before credits)",
-                            value: formatMoney(breakdown.reduce(0) { $0 + $1.taxInBracket }),
-                            emphasized: true
-                        )
-                    }
-                    .padding(.top, 8)
-                }
-                .font(.subheadline.weight(.semibold))
-                .tint(.primary)
+            if !caBreakdown.isEmpty {
+                BracketDisclosure(title: "California Bracket Breakdown", breakdown: caBreakdown, isExpanded: $showCABrackets)
             }
         }
+    }
+}
+
+/// Tax owed in each bracket the taxable income reaches, behind a disclosure.
+struct BracketDisclosure: View {
+    let title: String
+    let breakdown: [TaxBracketBreakdown]
+    @Binding var isExpanded: Bool
+
+    /// "22%" for whole rates, "9.3%" for California's decimal ones
+    private func rateLabel(_ rate: Double) -> String {
+        let p = rate * 100
+        return abs(p - p.rounded()) < 0.001 ? "\(Int(p.rounded()))%" : String(format: "%.1f%%", p)
+    }
+
+    var body: some View {
+        DisclosureGroup(title, isExpanded: $isExpanded) {
+            VStack(spacing: 8) {
+                ForEach(breakdown) { b in
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(rateLabel(b.rate))
+                            .fontWeight(.semibold)
+                            .foregroundStyle(b.isActive ? Color.action : .primary)
+                            .frame(width: 52, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(formatMoney(b.incomeInBracket)).monospacedDigit()
+                            Text("\(formatMoney(b.min)) – \(b.isTopBracket ? "∞" : formatMoney(b.max))")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(formatMoney(b.taxInBracket)).fontWeight(.semibold).monospacedDigit()
+                    }
+                    .font(.subheadline)
+                    .padding(.vertical, 4)
+                }
+                Divider()
+                AmountRow(
+                    label: "Total (before credits)",
+                    value: formatMoney(breakdown.reduce(0) { $0 + $1.taxInBracket }),
+                    emphasized: true
+                )
+            }
+            .padding(.top, 8)
+        }
+        .font(.subheadline.weight(.semibold))
+        .tint(.primary)
     }
 }
 

@@ -144,6 +144,37 @@ public func californiaScheduleTax(year: TaxYear, filingStatus: FilingStatus, tax
     }
 }
 
+/// How much California taxable income falls in each Schedule X/Y/Z bracket, up to the one it
+/// ends in. Uses the rate schedule, so below $100,000 the total can differ by a dollar or two
+/// from the tax-table amount the return uses. Mirrors californiaBracketBreakdown in lib/state-tax.ts.
+public func californiaBracketBreakdown(year: TaxYear, filingStatus: FilingStatus, taxable: Double) -> [TaxBracketBreakdown] {
+    let ca = californiaData(year)
+    let brackets: [StateBracket]
+    switch filingStatus {
+    case .marriedJointly: brackets = ca.marriedJointly
+    case .headOfHousehold: brackets = ca.headOfHousehold
+    case .single, .marriedSeparately: brackets = ca.single
+    }
+    var breakdown: [TaxBracketBreakdown] = []
+    for (i, b) in brackets.enumerated() {
+        if taxable <= b.over && !breakdown.isEmpty { break }
+        let top = i + 1 < brackets.count ? brackets[i + 1].over : Double.infinity
+        let isActive = taxable <= top
+        let incomeInBracket = max(0, min(taxable, top) - b.over)
+        breakdown.append(TaxBracketBreakdown(
+            rate: b.rate,
+            ratePercent: Int((b.rate * 100).rounded()),
+            min: b.over == 0 ? 0 : b.over + 1,
+            max: top == .infinity ? 999_999_999 : top,
+            incomeInBracket: incomeInBracket,
+            taxInBracket: incomeInBracket * b.rate,
+            isActive: isActive
+        ))
+        if isActive { break }
+    }
+    return breakdown
+}
+
 public struct StateTaxResult: Codable, Sendable, Equatable {
     public let state: StateCode
     /// State AGI: federal AGI plus items the state doesn't allow

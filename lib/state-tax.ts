@@ -117,6 +117,36 @@ export function californiaScheduleTax(year: TaxYear, filingStatus: FilingStatus,
     return bracketTax(taxable, brackets).tax;
 }
 
+/**
+ * How much California taxable income falls in each Schedule X/Y/Z bracket, up to the one it
+ * ends in. Uses the rate schedule, so below $100,000 the total can differ by a dollar or two
+ * from the tax-table amount the return uses. Same shape as calculateTaxBracketBreakdown.
+ */
+export function californiaBracketBreakdown(year: TaxYear, filingStatus: FilingStatus, taxable: number) {
+    const b = CALIFORNIA_DATA[year].brackets;
+    const brackets = filingStatus === 'marriedJointly' ? b.marriedJointly
+        : filingStatus === 'headOfHousehold' ? b.headOfHousehold : b.single;
+    const breakdown: { rate: number; ratePercent: number; min: number; max: number; incomeInBracket: number; taxInBracket: number; isActive: boolean }[] = [];
+    for (let i = 0; i < brackets.length; i++) {
+        const { over, rate } = brackets[i];
+        if (taxable <= over && breakdown.length > 0) break;
+        const top = i + 1 < brackets.length ? brackets[i + 1].over : Infinity;
+        const isActive = taxable <= top;
+        const incomeInBracket = Math.max(0, Math.min(taxable, top) - over);
+        breakdown.push({
+            rate,
+            ratePercent: Math.round(rate * 100),
+            min: over === 0 ? 0 : over + 1,
+            max: top === Infinity ? 999999999 : top,
+            incomeInBracket,
+            taxInBracket: incomeInBracket * rate,
+            isActive
+        });
+        if (isActive) break;
+    }
+    return breakdown;
+}
+
 export interface StateTaxInputs {
     state: StateCode;
     year: TaxYear;
