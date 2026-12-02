@@ -6,6 +6,7 @@ import { getCurrentTaxYear, getAvailableYears } from '@/lib/utils';
 import {
     calculateTax,
     estimateTaxSavings,
+    iraCompensation,
     type TaxCalculationResult,
     type TaxInputs
 } from '@/lib/tax-calculations';
@@ -88,7 +89,8 @@ export function useTaxCalculator() {
             taxInputs.isSpouseCoveredByEmployerPlan,
             taxInputs.year,
             taxInputs.isAge50Plus || taxInputs.isAge65Plus,
-            taxInputs.iraContributions
+            taxInputs.iraContributions,
+            iraCompensation(taxInputs, results.magi)
         );
         const savings = estimateTaxSavings({ ...taxInputs, iraContributions: 0 }, 0, rec.recommendedTrad);
         return { ...rec, estimatedTaxSavings: savings.taxSavings };
@@ -97,6 +99,10 @@ export function useTaxCalculator() {
     const spouseIraRecommendations = useMemo<IRARecommendation | null>(() => {
         if (!results || !taxInputs || taxInputs.filingStatus !== 'marriedJointly') return null;
 
+        // Spousal IRA: the couple's compensation, less what your own IRA plan uses
+        const yours = iraRecommendations?.globalLimit ?? 0;
+        const spouseCompensation = Math.max(0, iraCompensation(taxInputs, results.magi) - Math.max(yours, taxInputs.iraContributions));
+
         const rec = calculateIRAContributionRecommendations(
             results.magi,
             taxInputs.filingStatus,
@@ -104,11 +110,12 @@ export function useTaxCalculator() {
             taxInputs.isCoveredByEmployerPlan,
             taxInputs.year,
             taxInputs.isSpouseAge50Plus || taxInputs.isSpouseAge65Plus,
-            taxInputs.spouseIraContributions
+            taxInputs.spouseIraContributions,
+            spouseCompensation
         );
         const savings = estimateTaxSavings({ ...taxInputs, spouseIraContributions: 0 }, 0, 0, rec.recommendedTrad);
         return { ...rec, estimatedTaxSavings: savings.taxSavings };
-    }, [results, taxInputs]);
+    }, [results, taxInputs, iraRecommendations]);
 
     const updateInput = <K extends keyof TaxCalculatorInputs>(
         key: K,

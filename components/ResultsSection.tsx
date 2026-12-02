@@ -4,6 +4,8 @@ import { useState } from 'react'
 import { useTaxCalculator } from '@/hooks/useTaxCalculator'
 import { formatMoney, formatPercentage, calculateTaxBracketBreakdown, bracketPosition, type BracketPosition } from '@/lib/utils'
 import { isCaliforniaProvisional, californiaBracketBreakdown } from '@/lib/state-tax'
+import { iraCoaching } from '@/lib/ira-calculations'
+import type { TaxYear } from '@/lib/data'
 import { Group, ValueRow, DisclosureRow, RollingNumber, ChangeBadge, useChangeBurst } from './ui'
 
 const minus = (n: number) => (n > 0 ? `−${formatMoney(n)}` : formatMoney(0))
@@ -22,7 +24,9 @@ function IraGroup({
   rec,
   nonDeductible,
   contribution,
+  year,
 }: {
+  year: TaxYear
   title: string
   who: 'you' | 'your spouse'
   deduction: NonNullable<NonNullable<Calc['results']>['spouseIraDeductionInfo']>
@@ -47,11 +51,11 @@ function IraGroup({
         : { text: 'Not deductible at this income', tone: 'text-negative' }
 
   const showBackdoor = deduction.isNonDeductible && !rec.rothEligible && rec.globalLimit > 0
-  const footer = showBackdoor
-    ? <>A backdoor Roth may fit: contribute {formatMoney(rec.globalLimit)} to a non-deductible Traditional IRA, then convert it to a Roth. It works best when {who === 'you' ? 'you have' : 'your spouse has'} no other Traditional IRA balance (pro-rata rule).</>
-    : rec.estimatedTaxSavings > 0 && !nonDeductible && rec.recommendedTrad > 0
-      ? <>Putting {formatMoney(rec.recommendedTrad)} in a Traditional IRA lowers the tax bill by about {formatMoney(rec.estimatedTaxSavings)}.</>
-      : undefined
+  // Once a contribution is marked non-deductible (a backdoor Roth), the deduction coaching no longer applies
+  const steps = nonDeductible ? [] : iraCoaching(rec, year, rec.estimatedTaxSavings, who)
+  const footer = steps.length > 0
+    ? <span className="block space-y-1.5">{steps.map(t => <span key={t} className="block">{t}</span>)}</span>
+    : undefined
 
   return (
     <Group title={title} footer={footer}>
@@ -286,6 +290,7 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
           rec={iraRecommendations}
           nonDeductible={inputs.isNonDeductibleIRA}
           contribution={inputs.iraContributions}
+          year={inputs.year}
         />
       )}
 
@@ -297,6 +302,7 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
           rec={spouseIraRecommendations}
           nonDeductible={inputs.isSpouseNonDeductibleIRA}
           contribution={inputs.spouseIraContributions}
+          year={inputs.year}
         />
       )}
 

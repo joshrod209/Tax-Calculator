@@ -17,7 +17,8 @@ struct ResultsView: View {
                             info: result.iraDeductionInfo,
                             markedNonDeductible: model.inputs.isNonDeductibleIRA,
                             recommendation: rec,
-                            isSpouse: false
+                            isSpouse: false,
+                            year: model.inputs.year
                         )
                     }
                     if model.isJoint, let rec = model.spouseIRARecommendation, let info = result.spouseIraDeductionInfo {
@@ -27,7 +28,8 @@ struct ResultsView: View {
                             info: info,
                             markedNonDeductible: model.inputs.isSpouseNonDeductibleIRA,
                             recommendation: rec,
-                            isSpouse: true
+                            isSpouse: true,
+                            year: model.inputs.year
                         )
                     }
                     SavingsTipsCard(result: result, iraMarkedNonDeductible: model.inputs.isNonDeductibleIRA)
@@ -275,6 +277,7 @@ struct IRACard: View {
     let markedNonDeductible: Bool
     let recommendation: IRARecommendation
     let isSpouse: Bool
+    let year: TaxYear
 
     private var rec: IRAContributionRecommendations { recommendation.recommendations }
     private var tint: Color { .gray }
@@ -301,30 +304,13 @@ struct IRACard: View {
                 }
             }
 
-            if rec.recommendedTrad > 0 {
+            if !markedNonDeductible {
+                let steps = iraCoaching(rec, year: year, estimatedTaxSavings: recommendation.estimatedTaxSavings, isSpouse: isSpouse)
                 Callout(tint: tint) {
-                    Text("Recommended Contribution Strategy").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Text("Put **\(formatMoney(rec.recommendedTrad))** in a Traditional IRA")
-                    if rec.recommendedRoth > 0 {
-                        Text("Put **\(formatMoney(rec.recommendedRoth))** in a Roth IRA")
+                    Text("What to do").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(steps, id: \.self) { step in
+                        Text(step).font(.caption)
                     }
-                    if recommendation.estimatedTaxSavings > 0 && !markedNonDeductible {
-                        Divider()
-                        Text("Contributing \(formatMoney(rec.recommendedTrad)) to a Traditional IRA lowers your tax by about **\(formatMoney(recommendation.estimatedTaxSavings))**.")
-                            .font(.caption)
-                    }
-                }
-            }
-
-            if info.isNonDeductible && !rec.rothEligible && rec.globalLimit > 0 {
-                Callout(tint: .gray) {
-                    Text("Consider a Backdoor Roth IRA").font(.caption.weight(.semibold))
-                    Text("Traditional IRA contributions aren't deductible and direct Roth contributions aren't allowed at this income.")
-                        .font(.caption)
-                    Text("1. Contribute \(formatMoney(rec.globalLimit)) to a non-deductible Traditional IRA\n2. Convert it to a Roth IRA right away\n3. Future growth is tax-free")
-                        .font(.caption)
-                    Text("Works best with no existing Traditional IRA balances (pro-rata rule).")
-                        .font(.caption2).italic().foregroundStyle(.secondary)
                 }
             }
         }
