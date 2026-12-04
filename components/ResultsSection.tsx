@@ -9,6 +9,17 @@ import type { TaxYear } from '@/lib/data'
 import { Group, ValueRow, DisclosureRow, RollingNumber, ChangeBadge, useChangeBurst } from './ui'
 
 const minus = (n: number) => (n > 0 ? `−${formatMoney(n)}` : formatMoney(0))
+
+/** Common parts of a return the estimate doesn't count (matches LeftOutCard in the iPhone app) */
+const leftOut = (california: boolean) => [
+  { label: 'Itemized deductions', detail: 'Mortgage interest and state and local taxes. If you itemize, you may owe less.' },
+  { label: 'Child care', detail: 'The dependent care FSA and the child and dependent care credit.' },
+  {
+    label: 'Credits for lower incomes',
+    detail: `The Earned Income Credit and the Saver's Credit${california ? ', plus CalEITC and the Young Child Tax Credit' : ''}.`,
+  },
+  { label: 'Investment and self-employment income', detail: 'Interest, dividends, capital gains, and freelance or business income.' },
+]
 const hasSavings = (s: { taxSavings: number } | null) => (s?.taxSavings ?? 0) > 0
 
 interface ResultsSectionProps {
@@ -203,21 +214,22 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
           className="mt-1 block font-display text-[44px] font-medium tracking-[-0.02em] tabular-nums sm:text-[56px]"
         />
         <p className="glow-dim mt-2 text-[17px] tabular-nums">About {formatMoney(takeHome / 12)} a month</p>
+        {/* Each tile is a column with its value at the bottom, so values line up when a label wraps */}
         <div className={`mt-6 grid border-t border-white/10 pt-4 ${ca ? 'grid-cols-3' : 'grid-cols-2'}`}>
-          <div>
+          <div className="flex flex-col justify-between">
             <p className="glow-dim text-[14px]">{federalLabel}</p>
             <p className="mt-0.5 text-[21px] font-semibold tabular-nums">{formatMoney(Math.abs(results.netIncomeTax))}</p>
           </div>
+          <div className={`flex flex-col justify-between border-l border-white/10 ${ca ? 'pl-3' : 'pl-4'}`}>
+            <p className="glow-dim text-[14px]">Federal effective rate</p>
+            <p className="mt-0.5 text-[21px] font-semibold tabular-nums">{formatPercentage(results.effectiveRate)}</p>
+          </div>
           {ca && (
-            <div className="border-l border-white/10 pl-3">
+            <div className="flex flex-col justify-between border-l border-white/10 pl-3">
               <p className="glow-dim text-[14px]">California</p>
               <p className="mt-0.5 text-[21px] font-semibold tabular-nums">{formatMoney(results.stateIncomeTax)}</p>
             </div>
           )}
-          <div className={`border-l border-white/10 ${ca ? 'pl-3' : 'pl-4'}`}>
-            <p className="glow-dim text-[14px]">Effective rate</p>
-            <p className="mt-0.5 text-[21px] font-semibold tabular-nums">{formatPercentage(results.effectiveRate)}</p>
-          </div>
         </div>
         <p className="glow-dim mt-4 text-[14px] leading-[1.43]">After income tax, payroll tax{ca ? ', SDI' : ''} and what you set aside for retirement and health accounts.</p>
       </section>
@@ -341,6 +353,16 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
           ))}
         </Group>
       )}
+
+      {/* Results read like advice, so say plainly what they are and what they don't count */}
+      <Group
+        title="What it leaves out"
+        footer={`These are estimates based on published IRS${ca ? ' and FTB' : ''} figures, not tax or financial advice. Your actual tax and IRA limits depend on your full return, so check with a tax professional before acting on them.`}
+      >
+        {leftOut(Boolean(ca)).map(item => (
+          <ValueRow key={item.label} label={item.label} detail={item.detail} value={null} />
+        ))}
+      </Group>
     </div>
   )
 }

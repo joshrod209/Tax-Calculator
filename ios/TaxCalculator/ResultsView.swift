@@ -38,6 +38,7 @@ struct ResultsView: View {
                         )
                     }
                     SavingsTipsCard(result: result, iraMarkedNonDeductible: model.inputs.isNonDeductibleIRA)
+                    LeftOutCard(california: model.inputs.state == .CA)
 
                     // Results and IRA suggestions read like advice, so say plainly what they are
                     Text("These are estimates based on published IRS\(model.inputs.state == .CA ? " and FTB" : "") figures, not tax or financial advice. Your actual tax and IRA limits depend on your full return, so check with a tax professional before acting on them.")
@@ -71,7 +72,8 @@ struct SummaryCard: View {
     private var stats: [(label: String, value: String, id: String)] {
         var s: [(String, String, String)] = [
             (result.netIncomeTax < 0 ? "Federal Refund" : "Federal Tax Owed", formatMoney(abs(result.netIncomeTax)), "totalTax"),
-            ("Effective Tax Rate", formatPercentage(result.effectiveRate), "effectiveRate")
+            // Counts federal tax only, so it says so (California has its own tiles)
+            ("Federal Effective Rate", formatPercentage(result.effectiveRate), "effectiveRate")
         ]
         if result.stateTax != nil {
             s.append(("California Income Tax", formatMoney(result.stateIncomeTax), "stateIncomeTax"))
@@ -399,6 +401,37 @@ struct IRACard: View {
         } else if info.isNonDeductible {
             Label("Not deductible", systemImage: "xmark").foregroundStyle(Color.negative)
         }
+    }
+}
+
+/// Common parts of a return the estimate doesn't count (matches leftOut in components/ResultsSection.tsx)
+struct LeftOutCard: View {
+    let california: Bool
+
+    private var items: [(title: String, detail: String)] {
+        [
+            ("Itemized Deductions", "Mortgage interest and state and local taxes. If you itemize, you may owe less."),
+            ("Child Care", "The dependent care FSA and the child and dependent care credit."),
+            ("Credits for Lower Incomes",
+             "The Earned Income Credit and the Saver's Credit\(california ? ", plus CalEITC and the Young Child Tax Credit" : "")."),
+            ("Investment & Self-Employment Income", "Interest, dividends, capital gains, and freelance or business income.")
+        ]
+    }
+
+    var body: some View {
+        Card(title: "What It Leaves Out", systemImage: "info.circle") {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(items, id: \.title) { item in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.title).font(.subheadline.weight(.semibold))
+                        Text(item.detail).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+        .accessibilityIdentifier("leftOut")
     }
 }
 
