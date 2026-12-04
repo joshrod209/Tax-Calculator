@@ -8,6 +8,8 @@ struct TaxCalculatorApp: App {
         WindowGroup {
             ContentView()
                 .environment(model)
+                // Glowline is a night style: the whole app runs dark
+                .preferredColorScheme(.dark)
         }
     }
 }

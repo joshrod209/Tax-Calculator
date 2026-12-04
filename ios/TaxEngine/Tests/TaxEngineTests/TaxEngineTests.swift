@@ -210,6 +210,124 @@ final class TaxEngineTests: XCTestCase {
         XCTAssertTrue(rec.rothEligible)
     }
 
+    func testIRAMarriedSeparateSpouseCoveredUsesZeroToTenK() {
+        // Pub 590-A Table 1-3: not covered, spouse covered, filing separately → $0–$10,000
+        let info = calculateTraditionalIRADeductible(
+            magi: 60_000, filingStatus: .marriedSeparately, isCoveredByEmployerPlan: false,
+            isSpouseCoveredByEmployerPlan: true, iraContribution: 7_500, year: .y2026
+        )
+        XCTAssertTrue(info.isNonDeductible)
+        XCTAssertEqual(info.deductibleAmount, 0)
+    }
+
+    func testIRASplitCoaching() {
+        let rec = calculateIRAContributionRecommendations(
+            magi: 86_000, filingStatus: .single, isCoveredByEmployerPlan: true,
+            isSpouseCoveredByEmployerPlan: false, year: .y2026, isEligibleForCatchUp: false
+        )
+        XCTAssertEqual(rec.recommendedTrad, 3_750)
+        XCTAssertEqual(rec.recommendedRoth, 3_750)
+        let dec2026 = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 2))!
+        let steps = iraCoaching(rec, year: .y2026, estimatedTaxSavings: 900, today: dec2026)
+        XCTAssertTrue(steps[0].hasPrefix("Split it: put $3,750 in a Traditional IRA"), steps[0])
+        XCTAssertEqual(steps.last!, "You have until April 15, 2027 to contribute for 2026 (extensions don't add time).")
+        let passed = iraCoaching(rec, year: .y2025, estimatedTaxSavings: 0, today: dec2026)
+        XCTAssertEqual(passed.last!, "The deadline to contribute for 2025 was April 15, 2026, so this shows what 2025 allowed.")
+    }
+
+    // Independent copy of the IRS rules (Pub 590-A Worksheets 1-2 and 2-2, IRC §219(g), §408A(c)),
+    // with dollar figures typed from the IRS releases rather than read from TaxYearData.
+    private struct IRSFigures { let limit, catchUp: Double; let tradSingle, tradJoint, tradSpouse, rothSingle, rothJoint: (Double, Double) }
+    private let irs: [TaxYear: IRSFigures] = [
+        .y2025: IRSFigures(limit: 7000, catchUp: 1000, tradSingle: (79000, 89000), tradJoint: (126000, 146000), tradSpouse: (236000, 246000), rothSingle: (150000, 165000), rothJoint: (236000, 246000)),
+        .y2026: IRSFigures(limit: 7500, catchUp: 1100, tradSingle: (81000, 91000), tradJoint: (129000, 149000), tradSpouse: (242000, 252000), rothSingle: (153000, 168000), rothJoint: (242000, 252000)),
+        .y2027: IRSFigures(limit: 7500, catchUp: 1100, tradSingle: (83000, 93000), tradJoint: (133000, 153000), tradSpouse: (250000, 260000), rothSingle: (158000, 173000), rothJoint: (250000, 260000)),
+    ]
+    private func irsRound(_ x: Double) -> Double {
+        let r = (((x * 100).rounded() / 100) / 10).rounded(.up) * 10
+        return r > 0 && r < 200 ? 200 : r
+    }
+    private func worksheet1_2(_ f: IRSFigures, _ status: FilingStatus, you: Bool, spouse: Bool, magi: Double, limit: Double, comp: Double) -> Double {
+        var range: (Double, Double)?
+        switch status {
+        case .single, .headOfHousehold: range = you ? f.tradSingle : nil
+        case .marriedJointly: range = you ? f.tradJoint : spouse ? f.tradSpouse : nil
+        case .marriedSeparately: range = (you || spouse) ? (0, 10000) : nil
+        }
+        guard let (start, end) = range else { return min(limit, comp) }
+        if magi >= end { return 0 }
+        let line3 = end - magi
+        if line3 >= end - start { return min(limit, comp) }
+        return min(irsRound(line3 * limit / (end - start)), comp, limit)
+    }
+    private func worksheet2_2(_ f: IRSFigures, _ status: FilingStatus, magi: Double, limit: Double, comp: Double) -> Double {
+        let (start, end) = status == .marriedJointly ? f.rothJoint : status == .marriedSeparately ? (0, 10000) : f.rothSingle
+        let line6 = min(limit, comp)
+        if magi >= end { return 0 }
+        let line3 = magi - start
+        if line3 <= 0 { return line6 }
+        return min(line6, irsRound(line6 - min(1, line3 / (end - start)) * line6))
+    }
+
+    func testIRARecommendationsFollowIRSWorksheets() {
+        let jan2026 = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 1))!
+        var checked = 0
+        for year in TaxYear.allCases {
+            let f = irs[year]!
+            for status in FilingStatus.allCases {
+                for you in [false, true] { for spouse in [false, true] { for catchUp in [false, true] {
+                    let limit = f.limit + (catchUp ? f.catchUp : 0)
+                    for comp in [Double.infinity, 0, 150, 3_800, 7_200, 100_000] {
+                        for magi in stride(from: 0.0, through: 300_000, by: 250) {
+                            let rec = calculateIRAContributionRecommendations(
+                                magi: magi, filingStatus: status, isCoveredByEmployerPlan: you,
+                                isSpouseCoveredByEmployerPlan: spouse, year: year, isEligibleForCatchUp: catchUp, compensation: comp)
+                            let base = min(limit, comp)
+                            let trad = worksheet1_2(f, status, you: you, spouse: spouse, magi: magi, limit: limit, comp: comp)
+                            let rothRoom = worksheet2_2(f, status, magi: magi, limit: limit, comp: comp)
+                            let ctx = "\(year) \(status) you=\(you) spouse=\(spouse) catchUp=\(catchUp) comp=\(comp) magi=\(magi)"
+                            XCTAssertEqual(rec.globalLimit, base, ctx)
+                            XCTAssertEqual(rec.recommendedTrad, trad, "Traditional: \(ctx)")
+                            XCTAssertEqual(rec.rothAllowed, rothRoom, "Roth room: \(ctx)")
+                            XCTAssertEqual(rec.recommendedRoth, min(rothRoom, base - trad), "Roth: \(ctx)")
+                            let steps = iraCoaching(rec, year: year, estimatedTaxSavings: 0, today: jan2026).joined(separator: " ")
+                            if trad == 0 { XCTAssertFalse(steps.contains("deductible.") || steps.contains("the part you can deduct"), "claims a deduction: \(ctx)") }
+                            if rothRoom == 0 { XCTAssertFalse(steps.contains("in a Roth IRA") || steps.contains("Roth IRA can take") || steps.contains("Roth IRA is also open"), "direct Roth past the limit: \(ctx)") }
+                            checked += 1
+                        }
+                    }
+                } } }
+            }
+        }
+        XCTAssertGreaterThan(checked, 690_000)
+    }
+
+    func testPub590AExamples() {
+        // Example 1: the Pub prints $6,825, but IRC §219(g)(2)(C) rounds the $175 reduction down to $170
+        XCTAssertEqual(calculateTraditionalIRADeductible(magi: 126_500, filingStatus: .marriedJointly, isCoveredByEmployerPlan: true,
+                                                         isSpouseCoveredByEmployerPlan: false, iraContribution: 7_000, year: .y2025).deductibleAmount, 6_830)
+        XCTAssertEqual(calculateTraditionalIRADeductible(magi: 126_500, filingStatus: .marriedJointly, isCoveredByEmployerPlan: false,
+                                                         isSpouseCoveredByEmployerPlan: true, iraContribution: 7_000, year: .y2025).deductibleAmount, 7_000)
+        // Example 2: covered spouse $0, non-covered spouse $5,250
+        XCTAssertEqual(calculateTraditionalIRADeductible(magi: 238_500, filingStatus: .marriedJointly, isCoveredByEmployerPlan: false,
+                                                         isSpouseCoveredByEmployerPlan: true, iraContribution: 7_000, year: .y2025).deductibleAmount, 5_250)
+        // Worksheet 2-2 example: single, MAGI $151,000 → $6,540
+        XCTAssertEqual(checkRothIRAEligibility(magi: 151_000, filingStatus: .single, year: .y2025).allowedContribution, 6_540)
+        // Line 6: pay under the limit is what gets reduced
+        XCTAssertEqual(checkRothIRAEligibility(magi: 160_500, filingStatus: .single, year: .y2026, compensation: 4_000).allowedContribution, 2_000)
+    }
+
+    func testIRACappedAtCompensation() {
+        let r = calculateTax(inputs { $0.grossIncome = 3_000; $0.iraContributions = 7_500 })
+        XCTAssertEqual(r.iraDeduction, 3_000)
+        let rec = calculateIRAContributionRecommendations(
+            magi: 4_000, filingStatus: .single, isCoveredByEmployerPlan: false,
+            isSpouseCoveredByEmployerPlan: false, year: .y2026, isEligibleForCatchUp: false, compensation: 4_000
+        )
+        XCTAssertEqual(rec.recommendedTrad, 4_000)
+        XCTAssertEqual(rec.recommendedRoth, 0)
+    }
+
     func testBracketBreakdownSumsToTotalTax() {
         for year in TaxYear.allCases {
             for status in FilingStatus.allCases {
@@ -272,5 +390,19 @@ final class TaxEngineTests: XCTestCase {
         XCTAssertEqual(formatMoney(2.5), "$3")
         XCTAssertEqual(formatCurrency(1_192.56), "$1,192.56")
         XCTAssertEqual(formatPercentage(13.449), "13.4%")
+    }
+
+    func testCaliforniaBracketBreakdownAddsUp() {
+        for year in TaxYear.allCases {
+            for status in FilingStatus.allCases {
+                for taxable in [0.0, 30, 11079, 50000, 99999, 150000, 400000, 800000, 2_000_000] {
+                    let rows = californiaBracketBreakdown(year: year, filingStatus: status, taxable: taxable)
+                    let total = rows.reduce(0) { $0 + $1.taxInBracket }
+                    XCTAssertEqual(total, californiaScheduleTax(year: year, filingStatus: status, taxable: taxable), accuracy: 0.05, "\(year) \(status) \(taxable)")
+                    XCTAssertEqual(rows.filter(\.isActive).count, 1)
+                    XCTAssertEqual(rows.reduce(0) { $0 + $1.incomeInBracket }, taxable, accuracy: 0.001)
+                }
+            }
+        }
     }
 }

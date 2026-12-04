@@ -4,6 +4,7 @@ import TaxEngine
 struct InputFormView: View {
     @Environment(CalculatorModel.self) private var model
     @Environment(KeypadController.self) private var keypad
+    @State private var headerGone = false
 
     var body: some View {
         @Bindable var model = model
@@ -12,21 +13,26 @@ struct InputFormView: View {
 
         ScrollViewReader { proxy in
         Form {
-            Section("Basics") {
-                Picker("Tax Year", selection: $model.inputs.year) {
-                    ForEach(getAvailableYears()) { Text(String($0.rawValue)).tag($0) }
-                }
-                .pickerStyle(.segmented)
+            Section {
+                GlowSegmented(
+                    title: "Tax Year",
+                    options: getAvailableYears().map { (value: $0, label: String($0.rawValue)) },
+                    selection: $model.inputs.year
+                )
                 .accessibilityIdentifier("taxYear")
 
-                Picker("Filing Status", selection: $model.inputs.filingStatus) {
-                    ForEach(FilingStatus.allCases) { Text($0.displayName).tag($0) }
-                }
+                GlowMenuPicker(
+                    title: "Filing Status",
+                    options: FilingStatus.allCases.map { (value: $0, label: $0.displayName) },
+                    selection: $model.inputs.filingStatus
+                )
                 .accessibilityIdentifier("filingStatus")
 
-                Picker("State", selection: $model.inputs.state) {
-                    ForEach(StateCode.allCases) { Text($0.displayName).tag($0) }
-                }
+                GlowMenuPicker(
+                    title: "State",
+                    options: StateCode.allCases.map { (value: $0, label: $0 == .none ? "No State Tax" : $0.displayName) },
+                    selection: $model.inputs.state
+                )
                 .accessibilityIdentifier("state")
                 if model.inputs.state == .CA {
                     Toggle("I Rent My Home (Renter's Credit)", isOn: $model.inputs.isRenter)
@@ -36,7 +42,14 @@ struct InputFormView: View {
 
                 Toggle("Age 50 or Older", isOn: $model.inputs.isAge50Plus)
                 Toggle("Age 65 or Older", isOn: $model.inputs.isAge65Plus)
+            } header: {
+                VStack(alignment: .leading, spacing: 28) {
+                    GlowPageHeader(title: "Your Taxes", eyebrow: coverageLine(model.inputs), scrolledAway: $headerGone)
+                    GlowSectionHeader("Basics")
+                }
             }
+            .listRowBackground(Color.glowCell)
+            .listRowSeparatorTint(Color.glowLine)
 
             if model.isJoint {
                 Section {
@@ -49,10 +62,12 @@ struct InputFormView: View {
                     Toggle("Spouse Is 50 or Older", isOn: $model.inputs.isSpouseAge50Plus)
                     Toggle("Spouse Is 65 or Older", isOn: $model.inputs.isSpouseAge65Plus)
                 } header: {
-                    Text("Spouse")
+                    GlowSectionHeader("Spouse")
                 } footer: {
                     Text("Only affects Social Security tax, which stops at a yearly wage cap for each worker. Leave at $0 if one of you earns it all.")
                 }
+                .listRowBackground(Color.glowCell)
+                .listRowSeparatorTint(Color.glowLine)
             }
 
             Section {
@@ -61,10 +76,12 @@ struct InputFormView: View {
                 CountStepper(title: "Other Dependents", value: $model.inputs.numOtherDependents)
                     .accessibilityIdentifier("numOtherDependents")
             } header: {
-                Text("Dependents")
+                GlowSectionHeader("Dependents")
             } footer: {
                 Text("\(formatMoney(data.childTaxCredit)) per child, \(formatMoney(data.otherDependentCredit)) per other dependent.")
             }
+            .listRowBackground(Color.glowCell)
+            .listRowSeparatorTint(Color.glowLine)
 
             Section {
                 Toggle("You're Covered by a Workplace Plan", isOn: $model.inputs.isCoveredByEmployerPlan)
@@ -106,10 +123,12 @@ struct InputFormView: View {
                     }
                 }
             } header: {
-                Text("Workplace Retirement")
+                GlowSectionHeader("Workplace Retirement")
             } footer: {
                 Text("Workplace plan coverage affects whether Traditional IRA contributions are deductible.")
             }
+            .listRowBackground(Color.glowCell)
+            .listRowSeparatorTint(Color.glowLine)
 
             Section {
                 VStack(spacing: 10) {
@@ -159,7 +178,7 @@ struct InputFormView: View {
                     }
                 }
             } header: {
-                Text("IRA")
+                GlowSectionHeader("IRA")
             } footer: {
                 if let info = model.result?.iraDeductionInfo, model.inputs.iraContributions > 0,
                    !model.inputs.isNonDeductibleIRA, info.isNonDeductible {
@@ -167,13 +186,15 @@ struct InputFormView: View {
                         .foregroundStyle(.orange)
                 }
             }
+            .listRowBackground(Color.glowCell)
+            .listRowSeparatorTint(Color.glowLine)
 
-            Section("Health & Other Deductions") {
-                Picker("HSA Coverage", selection: $model.inputs.hsaCoverageType) {
-                    Text("No HSA").tag(HSACoverageType.none)
-                    Text("Self-Only").tag(HSACoverageType.selfOnly)
-                    Text("Family").tag(HSACoverageType.family)
-                }
+            Section {
+                GlowMenuPicker(
+                    title: "HSA Coverage",
+                    options: [(value: HSACoverageType.none, label: "No HSA"), (value: .selfOnly, label: "Self-Only"), (value: .family, label: "Family")],
+                    selection: $model.inputs.hsaCoverageType
+                )
                 if model.inputs.hsaCoverageType != .none {
                     VStack(spacing: 10) {
                         CurrencyField(
@@ -220,7 +241,11 @@ struct InputFormView: View {
                     accessibilityID: "educatorExpenses",
                     limit: data.educatorExpensesLimit
                 )
+            } header: {
+                GlowSectionHeader("Health & Other Deductions")
             }
+            .listRowBackground(Color.glowCell)
+            .listRowSeparatorTint(Color.glowLine)
 
             Section {
                 let separate = model.inputs.filingStatus == .marriedSeparately
@@ -252,18 +277,27 @@ struct InputFormView: View {
                     accessibilityID: "charitableDonations"
                 )
             } header: {
-                Text("Tips, Overtime & Car Loan")
+                GlowSectionHeader("Tips, Overtime & Car Loan")
             } footer: {
                 Text("Federal deductions for 2025–2028 that phase out at higher incomes\(model.inputs.state == .CA ? ". California doesn't allow them." : ".")")
             }
+            .listRowBackground(Color.glowCell)
+            .listRowSeparatorTint(Color.glowLine)
 
             Section {
                 Button("Reset All Fields", role: .destructive) { keypad.dismiss(); model.reset() }
+                    .foregroundStyle(Color.negative)
             } footer: {
                 Text("Estimates federal\(model.inputs.state == .CA ? " and California" : "") income tax and payroll tax, using IRS\(model.inputs.state == .CA ? " and FTB" : "") figures for \(String(year.rawValue)). Not tax advice.")
             }
+            .listRowBackground(Color.glowCell)
+            .listRowSeparatorTint(Color.glowLine)
         }
         .toggleStyle(GlowToggleStyle())
+        // Glowline ground behind the form; rows sit on dark glass cells with hairlines
+        .scrollContentBackground(.hidden)
+        .background(Color.glowGround)
+        .glowPageChrome("Your Taxes", showTitle: headerGone)
         // Keep the field being edited in view above the keypad
         .onChange(of: keypad.activeID) { _, id in
             guard let id else { return }

@@ -342,21 +342,303 @@ struct CountStepper: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        if typeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title)
-                Stepper(value: $value, in: 0...20) {
-                    Text("\(value)").monospacedDigit()
-                }
-                .accessibilityLabel(title)
-                .accessibilityValue("\(value)")
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            Text(title)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+            HStack(spacing: 12) {
+                Text("\(value)").monospacedDigit()
+                    .foregroundStyle(value == 0 ? Color.glowDim : Color.glowInk)
+                    .contentTransition(.numericText())
+                    .animation(.snappy, value: value)
+                GlowStepper(value: $value, range: 0...20)
             }
-        } else {
-            Stepper(value: $value, in: 0...20) {
-                LabeledContent(title, value: "\(value)")
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue("\(value)")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: if value < 20 { value += 1 }
+            case .decrement: if value > 0 { value -= 1 }
+            @unknown default: break
             }
         }
     }
+}
+
+/// Glowline − / + pill: glass with a hairline edge; each half lights a spectrum edge while pressed
+struct GlowStepper: View {
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+
+    var body: some View {
+        HStack(spacing: 0) {
+            step("minus", enabled: value > range.lowerBound) { value -= 1 }
+            Rectangle().fill(Color.glowLine).frame(width: 1, height: 18)
+            step("plus", enabled: value < range.upperBound) { value += 1 }
+        }
+        .background(Capsule().fill(Color.glowRaised))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+        .sensoryFeedback(.selection, trigger: value)
+    }
+
+    private func step(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.body.weight(.semibold))
+        }
+        .buttonStyle(GlowStepStyle())
+        .disabled(!enabled)
+    }
+}
+
+struct GlowStepStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed
+        let spectrum = AngularGradient(colors: glowSpec, center: .center)
+        configuration.label
+            .foregroundStyle(isEnabled ? Color.glowInk : Color(hex: "55556a"))
+            .frame(width: 46, height: 36)
+            .background(Capsule().fill(spectrum).blur(radius: 8).opacity(pressed ? 0.5 : 0))
+            .overlay(Capsule().strokeBorder(spectrum, lineWidth: 1.2).opacity(pressed ? 1 : 0))
+            .scaleEffect(pressed && !reduceMotion ? 0.92 : 1)
+            .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.6), value: pressed)
+            .contentShape(Capsule())
+            .padding(.vertical, 4) // 44pt touch target
+    }
+}
+
+/// Glowline segmented control (kit 2 "tab bar with sliding glow bar"): the selected option
+/// is a lit glass pill that slides between choices.
+struct GlowSegmented<Value: Hashable>: View {
+    let title: String
+    let options: [(value: Value, label: String)]
+    @Binding var selection: Value
+    @Namespace private var ns
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(options, id: \.value) { option in
+                let selected = option.value == selection
+                Button {
+                    if reduceMotion { selection = option.value }
+                    else { withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { selection = option.value } }
+                } label: {
+                    Text(option.label)
+                        .font(.subheadline.weight(selected ? .semibold : .regular)).monospacedDigit()
+                        .foregroundStyle(selected ? Color.glowInk : Color.glowDim)
+                        // A year never wraps mid-number; it shrinks a little at the largest sizes
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .padding(.horizontal, 6)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background {
+                            if selected {
+                                let spectrum = AngularGradient(colors: glowSpec, center: .center)
+                                Capsule()
+                                    .fill(LinearGradient(colors: [Color(hex: "1e1e2a"), Color(hex: "12121a")], startPoint: .top, endPoint: .bottom))
+                                    .overlay(Capsule().strokeBorder(spectrum, lineWidth: 1.2))
+                                    .background(Capsule().fill(spectrum).blur(radius: 10).opacity(0.35))
+                                    .matchedGeometryEffect(id: "glow-selection", in: ns)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(option.label)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(Capsule().fill(Color.glowRaised.opacity(0.6)))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
+        .sensoryFeedback(.selection, trigger: selection)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
+    }
+}
+
+/// Glowline picker: the current choice sits in a glass pill with a spectrum chevron. Tapping it
+/// opens the choices right inside the row as dark glass options, the chosen one lit by a
+/// spectrum edge, in place of the system's grey pop-up menu (which apps can't restyle).
+struct GlowMenuPicker<Value: Hashable>: View {
+    let title: String
+    let options: [(value: Value, label: String)]
+    @Binding var selection: Value
+    @State private var open = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var current: String { options.first { $0.value == selection }?.label ?? "" }
+    private var spring: Animation? { reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.8) }
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 12))
+        VStack(alignment: .leading, spacing: 12) {
+            layout {
+                Text(title)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                Button { withAnimation(spring) { open.toggle() } } label: {
+                    HStack(spacing: 8) {
+                        Text(current)
+                            .foregroundStyle(Color.glowInk)
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                        Image(systemName: "chevron.down")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(LinearGradient(colors: [Color(hex: "b36bff"), Color(hex: "36e3ff")], startPoint: .top, endPoint: .bottom))
+                            .rotationEffect(.degrees(open ? 180 : 0))
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 36)
+                    .background(Capsule().fill(Color.glowRaised))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(open ? 0.18 : 0.08), lineWidth: 1))
+                    .padding(.vertical, 4) // 44pt touch target
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(title)
+                .accessibilityValue(current)
+                .accessibilityHint(open ? "Hides the choices" : "Shows the choices")
+            }
+
+            if open {
+                VStack(spacing: 6) {
+                    ForEach(options, id: \.value) { option in
+                        GlowOptionRow(label: option.label, selected: option.value == selection) {
+                            selection = option.value
+                            withAnimation(spring) { open = false }
+                        }
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .sensoryFeedback(.selection, trigger: selection)
+    }
+}
+
+/// One choice in a GlowMenuPicker: dark glass, a spectrum edge and soft bloom when chosen.
+private struct GlowOptionRow: View {
+    let label: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let spectrum = AngularGradient(colors: glowSpec, center: .center)
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        Button(action: action) {
+            HStack {
+                Text(label)
+                    .font(.subheadline.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Color.glowInk : Color.glowDim)
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color.positive)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(shape.fill(selected ? Color(hex: "1a1a26") : Color.glowRaised.opacity(0.6)))
+            .overlay {
+                if selected { shape.strokeBorder(spectrum, lineWidth: 1.2) }
+                else { shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 1) }
+            }
+            .background(shape.fill(spectrum).blur(radius: 10).opacity(selected ? 0.3 : 0))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Form section header in Glowline's label style: small, tracked caps in the dim ink.
+struct GlowSectionHeader: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text.uppercased())
+            .font(.footnote.weight(.semibold))
+            .tracking(1.2)
+            .foregroundStyle(Color.glowDim)
+            .textCase(nil)
+            // Room above, so a header never crowds the previous section's footer note
+            .padding(.top, 10)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Glowline page title, in place of the system large title: a small caps line saying what the
+/// estimate covers, the title in the take-home number's type, and a short spectrum line with a
+/// soft bloom as the page's one accent. Reports when it has scrolled under the top bar, so
+/// glowPageChrome can show the compact title there.
+struct GlowPageHeader: View {
+    let title: String
+    let eyebrow: String
+    @Binding var scrolledAway: Bool
+
+    var body: some View {
+        let spectrum = LinearGradient(colors: Array(glowSpec.dropLast()), startPoint: .leading, endPoint: .trailing)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(eyebrow.uppercased())
+                .font(.caption.weight(.semibold))
+                .tracking(1.4)
+                .foregroundStyle(Color.glowDim)
+            Text(title)
+                .font(.largeTitle.weight(.semibold))
+                .tracking(-0.8)
+                .foregroundStyle(Color.glowInk)
+            Capsule()
+                .fill(spectrum)
+                .frame(width: 56, height: 3)
+                .background(Capsule().fill(spectrum).blur(radius: 6).opacity(0.8))
+                .padding(.top, 4)
+                .accessibilityHidden(true)
+        }
+        .textCase(nil)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        // Gone once the title's bottom passes under the navigation bar
+        .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).maxY < 0 } action: { gone in
+            if gone != scrolledAway { withAnimation(.easeOut(duration: 0.2)) { scrolledAway = gone } }
+        }
+    }
+}
+
+extension View {
+    /// Navigation bar for a page that shows a GlowPageHeader: no system large title; the title
+    /// appears small in the bar only once the header has scrolled away.
+    func glowPageChrome(_ title: String, showTitle: Bool) -> some View {
+        self
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(Color.glowInk)
+                        .opacity(showTitle ? 1 : 0)
+                        .accessibilityHidden(!showTitle)
+                }
+            }
+    }
+}
+
+/// "2026 Tax Year · Federal + California": what the estimate covers
+func coverageLine(_ inputs: TaxInputs) -> String {
+    "\(String(inputs.year.rawValue)) Tax Year · Federal\(inputs.state == .CA ? " + California" : "")"
 }
 
 /// Label + value row used throughout the results.
@@ -391,14 +673,14 @@ struct Card<Content: View>: View {
         VStack(alignment: .leading, spacing: 14) {
             Label(title, systemImage: systemImage)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.glowDim)
             content
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        // DESIGN.md store-utility-card: 18pt radius, hairline border, no shadow
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.hairline, lineWidth: 1))
+        // Glowline cell: dark glass, hairline edge, no rim (the summary card is the one lit object)
+        .background(Color.glowCell, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.glowLine, lineWidth: 1))
     }
 }
 
@@ -417,23 +699,29 @@ struct Callout<Content: View>: View {
 }
 
 extension Color {
-    // DESIGN.md tokens
-    /// Near-black summary tile: surface-tile-1 #272729 (light), surface-tile-2 #2a2a2c (dark, a step up from black)
-    static let tile = adaptive(light: UIColor(red: 0.153, green: 0.153, blue: 0.161, alpha: 1), dark: UIColor(red: 0.165, green: 0.165, blue: 0.173, alpha: 1))
-    /// body-muted #cccccc, secondary text on the tile (9.3:1)
-    static let onTileMuted = Color(red: 0.8, green: 0.8, blue: 0.8)
-    /// Action Blue #0066cc (light) / Sky Link Blue #2997ff (dark): the single interactive color
-    static let action = adaptive(light: UIColor(red: 0.0, green: 0.4, blue: 0.8, alpha: 1), dark: UIColor(red: 0.161, green: 0.592, blue: 1.0, alpha: 1))
-    /// hairline #e0e0e0 (light); system separator in dark
-    static let hairline = adaptive(light: UIColor(red: 0.878, green: 0.878, blue: 0.878, alpha: 1), dark: .separator)
+    // The app runs in Glowline's dark-only theme (TaxCalculatorApp forces dark), so these are
+    // single values. Contrast figures are against the ground #050507 / cell #0e0e14.
+    /// Ground behind everything
+    static let glowGround = Color(hex: "050507")
+    /// Grouped cells and cards. A step lighter than the skill's #08080c so groups read on the ground
+    static let glowCell = Color(hex: "0e0e14")
+    /// Hairline dividers and card edges
+    static let glowLine = Color(hex: "16161e")
+    /// Glass fill for raised controls (stepper, year switcher)
+    static let glowRaised = Color(hex: "16161f")
 
-    // Status colors for text. The system greens, oranges and reds are too light on white
-    // (#34C759 is 2.2:1), so light mode uses darker shades that clear 4.5:1 on white,
-    // grouped gray and their own 12% tint; dark mode keeps the system colors.
-    static let positive = adaptive(light: UIColor(red: 0.118, green: 0.478, blue: 0.204, alpha: 1), dark: .systemGreen) // #1E7A34, 5.4:1
-    static let caution = adaptive(light: UIColor(red: 0.604, green: 0.290, blue: 0.0, alpha: 1), dark: .systemOrange)   // #9A4A00, 6.3:1
-    static let negative = adaptive(light: UIColor(red: 0.753, green: 0.078, blue: 0.106, alpha: 1), dark: .systemRed)   // #C0141B, 6.3:1
-    static let info = adaptive(light: UIColor(red: 0.0, green: 0.349, blue: 0.780, alpha: 1), dark: .systemBlue)        // #0059C7, 6.5:1
+    /// Summary tile fallback (the tile itself uses glowRim)
+    static let tile = Color(hex: "16161f")
+    static let onTileMuted = Color(hex: "8a8a99")
+    /// Interactive tint: the skill's focus blue #8fb4ff, 9.3:1
+    static let action = Color(hex: "8fb4ff")
+    static let hairline = Color(hex: "16161e")
+
+    // Status text, all well over 4.5:1 on the dark ground
+    static let positive = Color(hex: "7dffc4") // Glowline success mint, 15.6:1
+    static let caution = Color(hex: "ffb86b")  // 11.3:1
+    static let negative = Color(hex: "ff6b81") // 7.0:1
+    static let info = Color(hex: "8fb4ff")     // 9.3:1
 
     private static func adaptive(light: UIColor, dark: UIColor) -> Color {
         Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light })
@@ -624,10 +912,15 @@ struct BracketMeter: View {
                     .multilineTextAlignment(.trailing)
             }
             GeometryReader { geo in
+                let filled = geo.size.width * min(1, max(0, position.progress))
+                let spectrum = LinearGradient(colors: glowSpec, startPoint: .leading, endPoint: .trailing)
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.primary.opacity(0.12))
-                    Capsule().fill(Color.primary)
-                        .frame(width: geo.size.width * min(1, max(0, position.progress)))
+                    Capsule().fill(Color.white.opacity(0.08))
+                    // Spectrum across the whole bracket, revealed up to where income sits
+                    spectrum.blur(radius: 5).opacity(0.5)
+                        .mask(alignment: .leading) { Rectangle().frame(width: filled + 6) }
+                    spectrum
+                        .mask(alignment: .leading) { Capsule().frame(width: filled) }
                 }
             }
             .frame(height: 6)

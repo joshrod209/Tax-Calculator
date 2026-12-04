@@ -168,6 +168,11 @@ export function calculatePayrollTax(inputs: TaxInputs): PayrollTax {
 const isCatchUpEligible = (inputs: TaxInputs) => inputs.isAge50Plus || inputs.isAge65Plus;
 const isSpouseCatchUpEligible = (inputs: TaxInputs) => inputs.isSpouseAge50Plus || inputs.isSpouseAge65Plus;
 
+/** Taxable compensation for IRA purposes: gross wages less pre-tax payroll deductions */
+export function iraCompensation(inputs: TaxInputs, magi: number): number {
+    return Math.max(0, magi + inputs.educatorExpenses);
+}
+
 /** Linear phase-out: 1 below start, 0 at or above end */
 function phaseOutFraction(income: number, start: number, end: number): number {
     if (income <= start) return 1;
@@ -194,12 +199,18 @@ function computeTax(inputs: TaxInputs): TaxCore {
         inputs.educatorExpenses
     );
 
+    // IRA contributions are limited to taxable compensation (wages after pre-tax
+    // payroll deductions); on a joint return the couple shares it
+    const compensation = iraCompensation(inputs, magi);
+    const yourIraBasis = Math.min(inputs.iraContributions, compensation);
+    const spouseIraBasis = Math.min(inputs.spouseIraContributions, Math.max(0, compensation - inputs.iraContributions));
+
     const iraDeductionInfo = calculateTraditionalIRADeductible(
         magi,
         filingStatus,
         inputs.isCoveredByEmployerPlan,
         inputs.isSpouseCoveredByEmployerPlan,
-        inputs.iraContributions,
+        yourIraBasis,
         year,
         isCatchUpEligible(inputs)
     );
@@ -211,7 +222,7 @@ function computeTax(inputs: TaxInputs): TaxCore {
             filingStatus,
             inputs.isSpouseCoveredByEmployerPlan,
             inputs.isCoveredByEmployerPlan,
-            inputs.spouseIraContributions,
+            spouseIraBasis,
             year,
             isSpouseCatchUpEligible(inputs)
         );

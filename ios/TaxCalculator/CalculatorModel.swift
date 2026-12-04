@@ -70,6 +70,11 @@ final class CalculatorModel {
         )
     }
 
+    var californiaBreakdown: [TaxBracketBreakdown] {
+        guard let ca = result?.stateTax else { return [] }
+        return californiaBracketBreakdown(year: inputs.year, filingStatus: inputs.filingStatus, taxable: ca.taxableIncome)
+    }
+
     init() {
         #if DEBUG
         // For reproducible screenshots: launch with `-prefillInputs '{"year":2026,...}'`

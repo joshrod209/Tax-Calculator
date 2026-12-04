@@ -3,13 +3,18 @@ import TaxEngine
 
 struct ResultsView: View {
     @Environment(CalculatorModel.self) private var model
+    @State private var headerGone = false
 
     var body: some View {
         ScrollView {
+            GlowPageHeader(title: "Your Estimate", eyebrow: coverageLine(model.inputs), scrolledAway: $headerGone)
+                // Lines up with the Calculator tab's header, over the cards' text
+                .padding(.horizontal, 32)
+                .padding(.top, 8)
             if let result = model.result {
                 VStack(spacing: 16) {
                     SummaryCard(result: result)
-                    BreakdownCard(result: result, breakdown: model.bracketBreakdown)
+                    BreakdownCard(result: result, breakdown: model.bracketBreakdown, caBreakdown: model.californiaBreakdown)
                     if let rec = model.iraRecommendation {
                         IRACard(
                             title: "Traditional IRA Eligibility",
@@ -17,7 +22,8 @@ struct ResultsView: View {
                             info: result.iraDeductionInfo,
                             markedNonDeductible: model.inputs.isNonDeductibleIRA,
                             recommendation: rec,
-                            isSpouse: false
+                            isSpouse: false,
+                            year: model.inputs.year
                         )
                     }
                     if model.isJoint, let rec = model.spouseIRARecommendation, let info = result.spouseIraDeductionInfo {
@@ -27,10 +33,19 @@ struct ResultsView: View {
                             info: info,
                             markedNonDeductible: model.inputs.isSpouseNonDeductibleIRA,
                             recommendation: rec,
-                            isSpouse: true
+                            isSpouse: true,
+                            year: model.inputs.year
                         )
                     }
                     SavingsTipsCard(result: result, iraMarkedNonDeductible: model.inputs.isNonDeductibleIRA)
+
+                    // Results and IRA suggestions read like advice, so say plainly what they are
+                    Text("These are estimates based on published IRS\(model.inputs.state == .CA ? " and FTB" : "") figures, not tax or financial advice. Your actual tax and IRA limits depend on your full return, so check with a tax professional before acting on them.")
+                        .font(.footnote)
+                        .foregroundStyle(Color.glowDim)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
                 }
                 .padding()
             } else {
@@ -39,10 +54,11 @@ struct ResultsView: View {
                     systemImage: "chart.pie",
                     description: Text("Enter your filing status and income to see your tax estimate.")
                 )
-                .padding(.top, 80)
+                .padding(.top, 60)
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.glowGround)
+        .glowPageChrome("Your Estimate", showTitle: headerGone)
     }
 }
 
@@ -111,7 +127,9 @@ struct BreakdownCard: View {
     @Environment(CalculatorModel.self) private var model
     let result: TaxCalculationResult
     let breakdown: [TaxBracketBreakdown]
+    let caBreakdown: [TaxBracketBreakdown]
     @State private var showBrackets = false
+    @State private var showCABrackets = false
 
     private var hasCredits: Bool { result.dependentCredit > 0 || result.refundableChildCredit > 0 }
 
@@ -166,7 +184,11 @@ struct BreakdownCard: View {
                 )
             }
             .padding(14)
-            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .background(Color.glowRaised, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+
+            if !breakdown.isEmpty {
+                BracketDisclosure(title: "Federal Bracket Breakdown", breakdown: breakdown, isExpanded: $showBrackets)
+            }
 
             VStack(spacing: 10) {
                 AmountRow(label: "Social Security (6.2%)", value: formatMoney(result.socialSecurityTax))
@@ -179,7 +201,7 @@ struct BreakdownCard: View {
                     .accessibilityIdentifier("payrollTax")
             }
             .padding(14)
-            .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .background(Color.glowRaised, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
 
             if let ca = result.stateTax {
                 VStack(spacing: 10) {
@@ -206,42 +228,59 @@ struct BreakdownCard: View {
                     }
                 }
                 .padding(14)
-                .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .background(Color.glowRaised, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
 
-            if !breakdown.isEmpty {
-                DisclosureGroup("Tax Bracket Breakdown", isExpanded: $showBrackets) {
-                    VStack(spacing: 8) {
-                        ForEach(breakdown) { b in
-                            HStack(alignment: .firstTextBaseline) {
-                                Text("\(b.ratePercent)%")
-                                    .fontWeight(.semibold)
-                                    .foregroundStyle(b.isActive ? Color.action : .primary)
-                                    .frame(width: 44, alignment: .leading)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(formatMoney(b.incomeInBracket)).monospacedDigit()
-                                    Text("\(formatMoney(b.min)) – \(b.isTopBracket ? "∞" : formatMoney(b.max))")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Text(formatMoney(b.taxInBracket)).fontWeight(.semibold).monospacedDigit()
-                            }
-                            .font(.subheadline)
-                            .padding(.vertical, 4)
-                        }
-                        Divider()
-                        AmountRow(
-                            label: "Total (before credits)",
-                            value: formatMoney(breakdown.reduce(0) { $0 + $1.taxInBracket }),
-                            emphasized: true
-                        )
-                    }
-                    .padding(.top, 8)
-                }
-                .font(.subheadline.weight(.semibold))
-                .tint(.primary)
+            if !caBreakdown.isEmpty {
+                BracketDisclosure(title: "California Bracket Breakdown", breakdown: caBreakdown, isExpanded: $showCABrackets)
             }
         }
+    }
+}
+
+/// Tax owed in each bracket the taxable income reaches, behind a disclosure.
+struct BracketDisclosure: View {
+    let title: String
+    let breakdown: [TaxBracketBreakdown]
+    @Binding var isExpanded: Bool
+
+    /// "22%" for whole rates, "9.3%" for California's decimal ones
+    private func rateLabel(_ rate: Double) -> String {
+        let p = rate * 100
+        return abs(p - p.rounded()) < 0.001 ? "\(Int(p.rounded()))%" : String(format: "%.1f%%", p)
+    }
+
+    var body: some View {
+        DisclosureGroup(title, isExpanded: $isExpanded) {
+            VStack(spacing: 8) {
+                ForEach(breakdown) { b in
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(rateLabel(b.rate))
+                            .fontWeight(.semibold)
+                            .foregroundStyle(b.isActive ? Color.action : .primary)
+                            .frame(width: 52, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(formatMoney(b.incomeInBracket)).monospacedDigit()
+                            Text("\(formatMoney(b.min)) – \(b.isTopBracket ? "∞" : formatMoney(b.max))")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(formatMoney(b.taxInBracket)).fontWeight(.semibold).monospacedDigit()
+                    }
+                    .font(.subheadline)
+                    .padding(.vertical, 4)
+                }
+                Divider()
+                AmountRow(
+                    label: "Total (before credits)",
+                    value: formatMoney(breakdown.reduce(0) { $0 + $1.taxInBracket }),
+                    emphasized: true
+                )
+            }
+            .padding(.top, 8)
+        }
+        .font(.subheadline.weight(.semibold))
+        .tint(.primary)
     }
 }
 
@@ -252,6 +291,7 @@ struct IRACard: View {
     let markedNonDeductible: Bool
     let recommendation: IRARecommendation
     let isSpouse: Bool
+    let year: TaxYear
 
     private var rec: IRAContributionRecommendations { recommendation.recommendations }
     private var tint: Color { .gray }
@@ -278,30 +318,13 @@ struct IRACard: View {
                 }
             }
 
-            if rec.recommendedTrad > 0 {
+            if !markedNonDeductible {
+                let steps = iraCoaching(rec, year: year, estimatedTaxSavings: recommendation.estimatedTaxSavings, isSpouse: isSpouse)
                 Callout(tint: tint) {
-                    Text("Recommended Contribution Strategy").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Text("Put **\(formatMoney(rec.recommendedTrad))** in a Traditional IRA")
-                    if rec.recommendedRoth > 0 {
-                        Text("Put **\(formatMoney(rec.recommendedRoth))** in a Roth IRA")
+                    Text("What to do").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(steps, id: \.self) { step in
+                        Text(step).font(.caption)
                     }
-                    if recommendation.estimatedTaxSavings > 0 && !markedNonDeductible {
-                        Divider()
-                        Text("Contributing \(formatMoney(rec.recommendedTrad)) to a Traditional IRA lowers your tax by about **\(formatMoney(recommendation.estimatedTaxSavings))**.")
-                            .font(.caption)
-                    }
-                }
-            }
-
-            if info.isNonDeductible && !rec.rothEligible && rec.globalLimit > 0 {
-                Callout(tint: .gray) {
-                    Text("Consider a Backdoor Roth IRA").font(.caption.weight(.semibold))
-                    Text("Traditional IRA contributions aren't deductible and direct Roth contributions aren't allowed at this income.")
-                        .font(.caption)
-                    Text("1. Contribute \(formatMoney(rec.globalLimit)) to a non-deductible Traditional IRA\n2. Convert it to a Roth IRA right away\n3. Future growth is tax-free")
-                        .font(.caption)
-                    Text("Works best with no existing Traditional IRA balances (pro-rata rule).")
-                        .font(.caption2).italic().foregroundStyle(.secondary)
                 }
             }
         }

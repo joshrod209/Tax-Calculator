@@ -222,12 +222,18 @@ func computeTax(_ inputs: TaxInputs) -> TaxCore {
         educatorExpenses: inputs.educatorExpenses
     )
 
+    // IRA contributions are limited to taxable compensation (wages after pre-tax
+    // payroll deductions); on a joint return the couple shares it
+    let compensation = iraCompensation(inputs, magi: magi)
+    let yourIraBasis = min(inputs.iraContributions, compensation)
+    let spouseIraBasis = min(inputs.spouseIraContributions, max(0, compensation - inputs.iraContributions))
+
     let iraDeductionInfo = calculateTraditionalIRADeductible(
         magi: magi,
         filingStatus: status,
         isCoveredByEmployerPlan: inputs.isCoveredByEmployerPlan,
         isSpouseCoveredByEmployerPlan: inputs.isSpouseCoveredByEmployerPlan,
-        iraContribution: inputs.iraContributions,
+        iraContribution: yourIraBasis,
         year: year,
         isEligibleForCatchUp: inputs.isCatchUpEligible
     )
@@ -239,7 +245,7 @@ func computeTax(_ inputs: TaxInputs) -> TaxCore {
             filingStatus: status,
             isCoveredByEmployerPlan: inputs.isSpouseCoveredByEmployerPlan,
             isSpouseCoveredByEmployerPlan: inputs.isCoveredByEmployerPlan,
-            iraContribution: inputs.spouseIraContributions,
+            iraContribution: spouseIraBasis,
             year: year,
             isEligibleForCatchUp: inputs.isSpouseCatchUpEligible
         )
@@ -521,12 +527,24 @@ public struct IRARecommendation: Sendable, Equatable {
 }
 
 /// The web hook's Traditional/Roth recommendation, for you or (on a joint return) your spouse.
+/// Taxable compensation for IRA purposes: gross wages less pre-tax payroll deductions.
+public func iraCompensation(_ inputs: TaxInputs, magi: Double) -> Double {
+    max(0, magi + inputs.educatorExpenses)
+}
+
 public func calculateIRARecommendation(
     inputs: TaxInputs,
     result: TaxCalculationResult,
     forSpouse: Bool = false
 ) -> IRARecommendation? {
     if forSpouse && inputs.filingStatus != .marriedJointly { return nil }
+
+    // Spousal IRA: the couple's compensation, less what your own IRA can use
+    var compensation = iraCompensation(inputs, magi: result.magi)
+    if forSpouse {
+        let yours = calculateIRARecommendation(inputs: inputs, result: result)?.recommendations.globalLimit ?? 0
+        compensation = max(0, compensation - max(yours, inputs.iraContributions))
+    }
 
     let rec = calculateIRAContributionRecommendations(
         magi: result.magi,
@@ -535,7 +553,8 @@ public func calculateIRARecommendation(
         isSpouseCoveredByEmployerPlan: forSpouse ? inputs.isCoveredByEmployerPlan : inputs.isSpouseCoveredByEmployerPlan,
         year: inputs.year,
         isEligibleForCatchUp: forSpouse ? inputs.isSpouseCatchUpEligible : inputs.isCatchUpEligible,
-        iraContribution: forSpouse ? inputs.spouseIraContributions : inputs.iraContributions
+        iraContribution: forSpouse ? inputs.spouseIraContributions : inputs.iraContributions,
+        compensation: compensation
     )
 
     var base = inputs

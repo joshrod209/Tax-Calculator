@@ -18,7 +18,6 @@ struct ContentView: View {
         TabView(selection: $tab) {
             NavigationStack {
                 InputFormView()
-                    .navigationTitle("Calculator")
                     .safeAreaInset(edge: .bottom) {
                         VStack(spacing: 10) {
                             if let result = model.result {
@@ -45,7 +44,6 @@ struct ContentView: View {
 
             NavigationStack {
                 ResultsView()
-                    .navigationTitle("Results")
             }
             .tabItem { Label("Results", systemImage: "chart.pie") }
             .tag(Tab.results)
