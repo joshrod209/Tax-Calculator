@@ -38,6 +38,7 @@ struct ResultsView: View {
                         )
                     }
                     SavingsTipsCard(result: result, iraMarkedNonDeductible: model.inputs.isNonDeductibleIRA)
+                    LeftOutCard(california: model.inputs.state == .CA)
 
                     // Results and IRA suggestions read like advice, so say plainly what they are
                     Text("These are estimates based on published IRS\(model.inputs.state == .CA ? " and FTB" : "") figures, not tax or financial advice. Your actual tax and IRA limits depend on your full return, so check with a tax professional before acting on them.")
@@ -71,7 +72,8 @@ struct SummaryCard: View {
     private var stats: [(label: String, value: String, id: String)] {
         var s: [(String, String, String)] = [
             (result.netIncomeTax < 0 ? "Federal Refund" : "Federal Tax Owed", formatMoney(abs(result.netIncomeTax)), "totalTax"),
-            ("Effective Tax Rate", formatPercentage(result.effectiveRate), "effectiveRate")
+            // Counts federal tax only, so it says so (California has its own tiles)
+            ("Federal Effective Rate", formatPercentage(result.effectiveRate), "effectiveRate")
         ]
         if result.stateTax != nil {
             s.append(("California Income Tax", formatMoney(result.stateIncomeTax), "stateIncomeTax"))
@@ -132,13 +134,42 @@ struct BreakdownCard: View {
     @State private var showCABrackets = false
 
     private var hasCredits: Bool { result.dependentCredit > 0 || result.refundableChildCredit > 0 }
+    private var hasNonWageIncome: Bool { result.pensionIncome > 0 || result.socialSecurityBenefits > 0 }
+
+    /// "46% of $30,000 in benefits"
+    private var benefitDetail: String {
+        let benefits = result.socialSecurityBenefits
+        guard result.taxableSocialSecurity > 0 else { return "None of \(formatMoney(benefits)) is taxed at this income" }
+        let share = result.taxableSocialSecurity / benefits
+        return "\(Int((share * 100).rounded()))% of \(formatMoney(benefits)) in benefits" +
+            (share >= 0.85 - 1e-9 ? ", the most that's taxed" : "")
+    }
 
     var body: some View {
         Card(title: "Calculation Breakdown", systemImage: "list.bullet.rectangle") {
             VStack(spacing: 10) {
-                AmountRow(label: "Gross Income", value: formatMoney(result.grossIncome))
+                if result.grossIncome > 0 || !hasNonWageIncome {
+                    AmountRow(label: "Wages", value: formatMoney(result.grossIncome))
+                }
+                if result.pensionIncome > 0 {
+                    AmountRow(label: "Pensions & IRA Withdrawals", value: formatMoney(result.pensionIncome))
+                }
+                if result.socialSecurityBenefits > 0 {
+                    AmountRow(label: "Social Security, Taxable Part", value: formatMoney(result.taxableSocialSecurity))
+                        .accessibilityIdentifier("taxableSocialSecurity")
+                    Text(benefitDetail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 if result.totalDeductions > 0 {
                     AmountRow(label: "Pre-Tax Deductions", value: "−" + formatMoney(result.totalDeductions))
+                    if result.rothCatchUpContributions > 0 {
+                        Text("Not the \(formatMoney(result.rothCatchUpContributions)) Roth catch-up, which is taxed now")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 AmountRow(label: "Standard Deduction", value: "−" + formatMoney(result.standardDeduction))
                 if result.seniorDeduction > 0 {
@@ -199,6 +230,12 @@ struct BreakdownCard: View {
                 Divider()
                 AmountRow(label: "Payroll Tax", value: formatMoney(result.payrollTax), emphasized: true)
                     .accessibilityIdentifier("payrollTax")
+                if hasNonWageIncome {
+                    Text("Only wages owe payroll tax. Pensions and Social Security don't.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             .padding(14)
             .background(Color.glowRaised, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
@@ -219,7 +256,18 @@ struct BreakdownCard: View {
                     Divider()
                     AmountRow(label: "California Income Tax", value: formatMoney(ca.incomeTax), emphasized: true)
                         .accessibilityIdentifier("caIncomeTax")
-                    AmountRow(label: "CA SDI (\(formatPercentage(result.payrollWages > 0 ? ca.disabilityInsurance / result.payrollWages * 100 : 0)))", value: formatMoney(ca.disabilityInsurance))
+                    AmountRow(
+                        label: result.payrollWages > 0
+                            ? "CA SDI (\(formatPercentage(ca.disabilityInsurance / result.payrollWages * 100)))"
+                            : "CA SDI (Only on Wages)",
+                        value: formatMoney(ca.disabilityInsurance)
+                    )
+                    if result.taxableSocialSecurity > 0 {
+                        Text("California doesn't tax Social Security, so the \(formatMoney(result.taxableSocialSecurity)) taxed federally is left out.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     if isCaliforniaProvisional(model.inputs.year) {
                         Text("California hasn't published \(String(model.inputs.year.rawValue)) brackets yet, so this uses the latest published ones.")
                             .font(.footnote)
@@ -295,6 +343,8 @@ struct IRACard: View {
 
     private var rec: IRAContributionRecommendations { recommendation.recommendations }
     private var tint: Color { .gray }
+    /// No pay from work to contribute from (pensions and Social Security don't count)
+    private var noCompensation: Bool { rec.globalLimit <= 0 }
 
     var body: some View {
         Card(title: title, systemImage: "info.circle") {
@@ -312,9 +362,11 @@ struct IRACard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(eligibilitySummary)
                         .font(.subheadline.weight(.semibold))
-                    Text("Enter a contribution on the Calculator tab to see your deduction.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if !noCompensation {
+                        Text("Enter a contribution on the Calculator tab to see your deduction.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
@@ -331,6 +383,7 @@ struct IRACard: View {
     }
 
     private var eligibilitySummary: String {
+        if noCompensation { return "No IRA room without earned income" }
         if info.isNonDeductible { return "A Traditional IRA isn't deductible at your income" }
         if info.isPartiallyDeductible { return "A Traditional IRA is partly deductible at your income" }
         return "You can deduct up to \(formatMoney(info.maxContribution)) in a Traditional IRA"
@@ -339,6 +392,8 @@ struct IRACard: View {
     @ViewBuilder private var status: some View {
         if markedNonDeductible {
             Text("Non-deductible contribution (marked by you)").foregroundStyle(.secondary)
+        } else if noCompensation {
+            Text("Needs earned income").foregroundStyle(.secondary)
         } else if info.isFullyDeductible {
             Label("Fully deductible", systemImage: "checkmark").foregroundStyle(Color.positive)
         } else if info.isPartiallyDeductible {
@@ -346,6 +401,37 @@ struct IRACard: View {
         } else if info.isNonDeductible {
             Label("Not deductible", systemImage: "xmark").foregroundStyle(Color.negative)
         }
+    }
+}
+
+/// Common parts of a return the estimate doesn't count (matches leftOut in components/ResultsSection.tsx)
+struct LeftOutCard: View {
+    let california: Bool
+
+    private var items: [(title: String, detail: String)] {
+        [
+            ("Itemized Deductions", "Mortgage interest and state and local taxes. If you itemize, you may owe less."),
+            ("Child Care", "The dependent care FSA and the child and dependent care credit."),
+            ("Credits for Lower Incomes",
+             "The Earned Income Credit and the Saver's Credit\(california ? ", plus CalEITC and the Young Child Tax Credit" : "")."),
+            ("Investment & Self-Employment Income", "Interest, dividends, capital gains, and freelance or business income.")
+        ]
+    }
+
+    var body: some View {
+        Card(title: "What It Leaves Out", systemImage: "info.circle") {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(items, id: \.title) { item in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.title).font(.subheadline.weight(.semibold))
+                        Text(item.detail).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+        .accessibilityIdentifier("leftOut")
     }
 }
 

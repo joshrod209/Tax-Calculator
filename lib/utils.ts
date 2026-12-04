@@ -43,26 +43,6 @@ export function calculateStandardDeduction(
 }
 
 /**
- * Income after payroll pre-tax items and educator expenses, before the IRA and
- * student loan interest deductions. This is the MAGI used for Traditional IRA
- * deductibility and Roth eligibility.
- */
-export function calculateMAGI(
-    grossIncome: number,
-    retirementContributions: number,
-    hsaContributions: number,
-    healthInsurancePremiums: number,
-    fsaContributions: number,
-    educatorExpenses: number
-): number {
-    return Math.max(
-        0,
-        grossIncome - retirementContributions - hsaContributions -
-            healthInsurancePremiums - fsaContributions - educatorExpenses
-    );
-}
-
-/**
  * Find the applicable tax bracket for given taxable income
  */
 export function findTaxBracket(taxableIncome: number, filingStatus: FilingStatus, year: TaxYear) {

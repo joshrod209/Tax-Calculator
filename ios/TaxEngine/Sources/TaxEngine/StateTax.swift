@@ -177,7 +177,7 @@ public func californiaBracketBreakdown(year: TaxYear, filingStatus: FilingStatus
 
 public struct StateTaxResult: Codable, Sendable, Equatable {
     public let state: StateCode
-    /// State AGI: federal AGI plus items the state doesn't allow
+    /// State AGI: federal AGI plus items the state doesn't allow, less Social Security
     public let stateAgi: Double
     public let standardDeduction: Double
     public let taxableIncome: Double
@@ -193,12 +193,14 @@ public struct StateTaxResult: Codable, Sendable, Equatable {
     public let marginalRate: Double
 }
 
-/// California resident income tax (Form 540) on wages, using the standard deduction. Starts from
-/// federal AGI and adds back what California doesn't allow (HSA contributions, educator expenses).
-/// California has no tips, overtime, car loan, or senior deduction. CalEITC and the Young Child Tax
-/// Credit aren't modeled. Up to $100,000 of taxable income the tax comes from FTB's tax table (whole
-/// dollars); above that, from the rate schedule.
-public func calculateStateTax(_ inputs: TaxInputs, federalAgi: Double, payrollWages: Double) -> StateTaxResult? {
+/// California resident income tax (Form 540), using the standard deduction. Starts from federal
+/// AGI, adds back what California doesn't allow (HSA contributions, educator expenses) and takes out
+/// the Social Security in it (`taxableSocialSecurity`), which California doesn't tax (pensions it
+/// does). California has no tips, overtime, car loan, or senior deduction. CalEITC and the Young
+/// Child Tax Credit aren't modeled. Up to $100,000 of taxable income the tax comes from FTB's tax
+/// table (whole dollars); above that, from the rate schedule.
+public func calculateStateTax(_ inputs: TaxInputs, federalAgi: Double, payrollWages: Double,
+                              taxableSocialSecurity: Double = 0) -> StateTaxResult? {
     guard inputs.state == .CA else { return nil }
 
     let ca = californiaData(inputs.year)
@@ -206,7 +208,8 @@ public func calculateStateTax(_ inputs: TaxInputs, federalAgi: Double, payrollWa
     let isJoint = status == .marriedJointly
     let usesJointAmounts = isJoint || status == .headOfHousehold
 
-    let stateAgi = federalAgi + inputs.hsaContributions + inputs.educatorExpenses
+    let educatorExpenses = inputs.educatorExpenses + (isJoint ? inputs.spouseEducatorExpenses : 0)
+    let stateAgi = federalAgi + inputs.hsaContributions + educatorExpenses - taxableSocialSecurity
     let standardDeduction = usesJointAmounts ? ca.standardDeductionJoint : ca.standardDeductionSingle
     let taxableIncome = max(0, stateAgi - standardDeduction)
 
@@ -223,7 +226,8 @@ public func calculateStateTax(_ inputs: TaxInputs, federalAgi: Double, payrollWa
 
     // Form 540 lines 7–10: one personal credit each (two on a joint return), one more per
     // person 65+, and one per dependent. The AGI Limitation Worksheet uses federal AGI.
-    let personalCount = Double((isJoint ? 2 : 1) + (inputs.isAge65Plus ? 1 : 0) + (isJoint && inputs.isSpouseAge65Plus ? 1 : 0))
+    let personalCount = Double((isJoint ? 2 : 1) + (inputs.ageGroup.isAge65Plus ? 1 : 0) +
+        (isJoint && inputs.spouseAgeGroup.isAge65Plus ? 1 : 0))
     let dependentCount = Double(max(0, inputs.numChildren) + max(0, inputs.numOtherDependents))
     let step: Double = status == .marriedSeparately ? 1250 : 2500
     let over = max(0, federalAgi - ca.exemptionPhaseOut[status])

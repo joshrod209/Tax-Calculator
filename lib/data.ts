@@ -86,7 +86,12 @@ export const TAX_YEAR_DATA = {
         retirementLimit: {
             standard: 23500,
             catchUp: 7500,
-            max: 31000
+            max: 31000,
+            // SECURE 2.0: larger catch-up for anyone 60 to 63 at year end
+            superCatchUp: 11250,
+            // Catch-ups must be Roth when last year's pay from the employer was over this.
+            // IRS transition relief covered 2025, so the rule starts in 2026.
+            rothCatchUpWageThreshold: null as number | null
         },
         iraLimit: {
             standard: 7000,
@@ -193,10 +198,13 @@ export const TAX_YEAR_DATA = {
         carLoanInterestDeduction: { max: 10000, joint: 200000, other: 100000, reductionPer1000: 200 },
         // Cash gifts to charity for people taking the standard deduction (starts 2026)
         charitableDeduction: { joint: 2000, other: 1000 },
+        // Notice 2025-67: the 60-63 catch-up stays $11,250; Roth catch-up line is 2025 wages over $150,000
         retirementLimit: {
             standard: 24500,
             catchUp: 8000,
-            max: 32500
+            max: 32500,
+            superCatchUp: 11250,
+            rothCatchUpWageThreshold: 150000 as number | null
         },
         iraLimit: {
             standard: 7500,
@@ -300,10 +308,13 @@ export const TAX_YEAR_DATA = {
         overtimeDeduction: { maxJoint: 25000, maxOther: 12500, joint: 300000, other: 150000, reductionPer1000: 100 },
         carLoanInterestDeduction: { max: 10000, joint: 200000, other: 100000, reductionPer1000: 200 },
         charitableDeduction: { joint: 2000, other: 1000 },
+        // Notice 2026-66: 60-63 catch-up $11,750; Roth catch-up line is 2026 wages over $155,000
         retirementLimit: {
             standard: 25500,
             catchUp: 8500,
-            max: 34000
+            max: 34000,
+            superCatchUp: 11750,
+            rothCatchUpWageThreshold: 155000 as number | null
         },
         iraLimit: {
             standard: 7500,

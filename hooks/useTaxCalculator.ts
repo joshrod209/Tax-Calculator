@@ -11,6 +11,7 @@ import {
     type TaxInputs
 } from '@/lib/tax-calculations';
 import { calculateIRAContributionRecommendations } from '@/lib/ira-calculations';
+import { ageFlags, isCoveredByPlan, isSpouseCoveredByPlan, normalizeInputs } from '@/lib/limits';
 
 export interface TaxCalculatorInputs extends Omit<TaxInputs, 'filingStatus'> {
     filingStatus: FilingStatus | '';
@@ -33,14 +34,16 @@ const defaultInputs: TaxCalculatorInputs = {
     filingStatus: '',
     grossIncome: 0,
     spouseWages: 0,
-    isAge50Plus: false,
-    isAge65Plus: false,
-    isSpouseAge50Plus: false,
-    isSpouseAge65Plus: false,
+    pensionIncome: 0,
+    socialSecurityBenefits: 0,
+    ageGroup: 'under50',
+    spouseAgeGroup: 'under50',
     numChildren: 0,
     numOtherDependents: 0,
     retirementContributions: 0,
     spouseRetirementContributions: 0,
+    isHighEarnerLastYear: false,
+    isSpouseHighEarnerLastYear: false,
     iraContributions: 0,
     spouseIraContributions: 0,
     isNonDeductibleIRA: false,
@@ -49,8 +52,10 @@ const defaultInputs: TaxCalculatorInputs = {
     hsaContributions: 0,
     healthInsurancePremiums: 0,
     fsaContributions: 0,
+    spouseFsaContributions: 0,
     studentLoanInterest: 0,
     educatorExpenses: 0,
+    spouseEducatorExpenses: 0,
     isCoveredByEmployerPlan: false,
     isSpouseCoveredByEmployerPlan: false,
     qualifiedTips: 0,
@@ -64,10 +69,20 @@ const defaultInputs: TaxCalculatorInputs = {
 export function useTaxCalculator() {
     const [inputs, setInputs] = useState<TaxCalculatorInputs>(defaultInputs);
 
+    /**
+     * What the calculation uses: the form values inside current limits, with fields hidden
+     * for this filing status or coverage cleared. `inputs` keeps what was typed, so turning
+     * a switch back on (or changing the year back) restores it.
+     */
+    const values = useMemo<TaxInputs>(
+        () => normalizeInputs({ ...inputs, filingStatus: inputs.filingStatus || 'single' }),
+        [inputs]
+    );
+
     const taxInputs = useMemo<TaxInputs | null>(() => {
-        if (!inputs.filingStatus || inputs.grossIncome === 0) return null;
-        return { ...inputs, filingStatus: inputs.filingStatus };
-    }, [inputs]);
+        if (!inputs.filingStatus || values.grossIncome + values.pensionIncome + values.socialSecurityBenefits === 0) return null;
+        return values;
+    }, [inputs.filingStatus, values]);
 
     const results = useMemo<TaxCalculationResult | null>(() => {
         if (!taxInputs) return null;
@@ -85,12 +100,12 @@ export function useTaxCalculator() {
         const rec = calculateIRAContributionRecommendations(
             results.magi,
             taxInputs.filingStatus,
-            taxInputs.isCoveredByEmployerPlan,
-            taxInputs.isSpouseCoveredByEmployerPlan,
+            isCoveredByPlan(taxInputs),
+            isSpouseCoveredByPlan(taxInputs),
             taxInputs.year,
-            taxInputs.isAge50Plus || taxInputs.isAge65Plus,
+            ageFlags(taxInputs.ageGroup).isAge50Plus,
             taxInputs.iraContributions,
-            iraCompensation(taxInputs, results.magi)
+            iraCompensation(taxInputs)
         );
         const savings = estimateTaxSavings({ ...taxInputs, iraContributions: 0 }, 0, rec.recommendedTrad);
         return { ...rec, estimatedTaxSavings: savings.taxSavings };
@@ -101,15 +116,15 @@ export function useTaxCalculator() {
 
         // Spousal IRA: the couple's compensation, less what your own IRA plan uses
         const yours = iraRecommendations?.globalLimit ?? 0;
-        const spouseCompensation = Math.max(0, iraCompensation(taxInputs, results.magi) - Math.max(yours, taxInputs.iraContributions));
+        const spouseCompensation = Math.max(0, iraCompensation(taxInputs) - Math.max(yours, taxInputs.iraContributions));
 
         const rec = calculateIRAContributionRecommendations(
             results.magi,
             taxInputs.filingStatus,
-            taxInputs.isSpouseCoveredByEmployerPlan,
-            taxInputs.isCoveredByEmployerPlan,
+            isSpouseCoveredByPlan(taxInputs),
+            isCoveredByPlan(taxInputs),
             taxInputs.year,
-            taxInputs.isSpouseAge50Plus || taxInputs.isSpouseAge65Plus,
+            ageFlags(taxInputs.spouseAgeGroup).isAge50Plus,
             taxInputs.spouseIraContributions,
             spouseCompensation
         );
@@ -130,6 +145,7 @@ export function useTaxCalculator() {
 
     return {
         inputs,
+        values,
         results,
         iraRecommendations,
         spouseIraRecommendations,

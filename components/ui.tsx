@@ -348,20 +348,23 @@ export function ChangeBadge({ delta, onTile = false }: { delta: number | null; o
   )
 }
 
-/* iOS-style switch. The real checkbox stays in the DOM for keyboard and screen readers. */
+/* iOS-style switch. The real checkbox stays in the DOM for keyboard and screen readers.
+ * `disabled` locks it (e.g. on because another answer settles it); `detail` should say why. */
 export function SwitchRow({
   label,
   detail,
   checked,
   onChange,
+  disabled = false,
 }: {
   label: React.ReactNode
   detail?: React.ReactNode
   checked: boolean
   onChange: (checked: boolean) => void
+  disabled?: boolean
 }) {
   return (
-    <label className={`${rowClass} cursor-pointer`}>
+    <label className={`${rowClass} ${disabled ? 'cursor-default' : 'cursor-pointer'}`}>
       <div className="min-w-0 flex-1">
         <p className="text-[17px] leading-snug text-label">{label}</p>
         {detail && <p className="mt-0.5 text-[14px] leading-[1.43] tracking-[-0.016em] text-secondary">{detail}</p>}
@@ -370,12 +373,13 @@ export function SwitchRow({
         type="checkbox"
         role="switch"
         checked={checked}
+        disabled={disabled}
         onChange={e => onChange(e.target.checked)}
         className="peer sr-only"
       />
       <span
         aria-hidden
-        className="relative h-[31px] w-[51px] shrink-0 rounded-full bg-fill/20 transition-colors duration-200 after:absolute after:left-[2px] after:top-[2px] after:h-[27px] after:w-[27px] after:rounded-full after:border after:border-black/10 after:bg-white after:transition-transform after:duration-200 peer-checked:bg-switch peer-checked:after:translate-x-[20px] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus"
+        className="relative h-[31px] w-[51px] shrink-0 rounded-full bg-fill/20 transition-colors duration-200 after:absolute after:left-[2px] after:top-[2px] after:h-[27px] after:w-[27px] after:rounded-full after:border after:border-black/10 after:bg-white after:transition-transform after:duration-200 peer-checked:bg-switch peer-checked:after:translate-x-[20px] peer-disabled:opacity-50 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus"
       />
     </label>
   )

@@ -3,12 +3,23 @@
 import { useState } from 'react'
 import { useTaxCalculator } from '@/hooks/useTaxCalculator'
 import { formatMoney, formatPercentage, calculateTaxBracketBreakdown, bracketPosition, type BracketPosition } from '@/lib/utils'
-import { isCaliforniaProvisional, californiaBracketBreakdown } from '@/lib/state-tax'
+import { CALIFORNIA_DATA, isCaliforniaProvisional, californiaBracketBreakdown } from '@/lib/state-tax'
 import { iraCoaching } from '@/lib/ira-calculations'
 import type { TaxYear } from '@/lib/data'
 import { Group, ValueRow, DisclosureRow, RollingNumber, ChangeBadge, useChangeBurst } from './ui'
 
 const minus = (n: number) => (n > 0 ? `−${formatMoney(n)}` : formatMoney(0))
+
+/** Common parts of a return the estimate doesn't count (matches LeftOutCard in the iPhone app) */
+const leftOut = (california: boolean) => [
+  { label: 'Itemized deductions', detail: 'Mortgage interest and state and local taxes. If you itemize, you may owe less.' },
+  { label: 'Child care', detail: 'The dependent care FSA and the child and dependent care credit.' },
+  {
+    label: 'Credits for lower incomes',
+    detail: `The Earned Income Credit and the Saver's Credit${california ? ', plus CalEITC and the Young Child Tax Credit' : ''}.`,
+  },
+  { label: 'Investment and self-employment income', detail: 'Interest, dividends, capital gains, and freelance or business income.' },
+]
 const hasSavings = (s: { taxSavings: number } | null) => (s?.taxSavings ?? 0) > 0
 
 interface ResultsSectionProps {
@@ -37,18 +48,24 @@ function IraGroup({
   // The deduction only means something once there's an amount; "$0, fully deductible"
   // before anything is entered reads as a contradiction (matches the iPhone app)
   const showDeduction = contribution > 0
-  const eligibility = deduction.isNonDeductible
-    ? "A Traditional IRA isn't deductible at your income"
-    : deduction.isPartiallyDeductible
-      ? 'A Traditional IRA is partly deductible at your income'
-      : `You can deduct up to ${formatMoney(deduction.maxContribution)} in a Traditional IRA`
+  // No pay from work to contribute from (pensions and Social Security don't count)
+  const noCompensation = rec.globalLimit <= 0
+  const eligibility = noCompensation
+    ? 'No IRA room without earned income'
+    : deduction.isNonDeductible
+      ? "A Traditional IRA isn't deductible at your income"
+      : deduction.isPartiallyDeductible
+        ? 'A Traditional IRA is partly deductible at your income'
+        : `You can deduct up to ${formatMoney(deduction.maxContribution)} in a Traditional IRA`
   const status = nonDeductible
     ? { text: 'Marked non-deductible', tone: 'text-secondary' }
-    : deduction.isFullyDeductible
-      ? { text: 'Fully deductible', tone: 'text-positive' }
-      : deduction.isPartiallyDeductible
-        ? { text: 'Partly deductible at this income', tone: 'text-warning' }
-        : { text: 'Not deductible at this income', tone: 'text-negative' }
+    : noCompensation
+      ? { text: 'Needs earned income', tone: 'text-secondary' }
+      : deduction.isFullyDeductible
+        ? { text: 'Fully deductible', tone: 'text-positive' }
+        : deduction.isPartiallyDeductible
+          ? { text: 'Partly deductible at this income', tone: 'text-warning' }
+          : { text: 'Not deductible at this income', tone: 'text-negative' }
 
   const showBackdoor = deduction.isNonDeductible && !rec.rothEligible && rec.globalLimit > 0
   // Once a contribution is marked non-deductible (a backdoor Roth), the deduction coaching no longer applies
@@ -70,7 +87,7 @@ function IraGroup({
       {!showDeduction && who === 'you' && (
         <ValueRow
           label={eligibility}
-          detail="Enter a Traditional IRA amount to see your deduction."
+          detail={noCompensation ? undefined : 'Enter a Traditional IRA amount to see your deduction.'}
           value={null}
           emphasis
         />
@@ -158,6 +175,16 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
   // "22%" for whole rates, "9.3%" for California's decimal ones
   const rateLabel = (rate: number) => `${+(rate * 100).toFixed(1)}%`
   const hasAdditionalMedicare = results.medicareTax > results.payrollWages * 0.0145 + 0.005
+  const benefits = results.socialSecurityBenefits
+  const benefitShare = benefits > 0 ? results.taxableSocialSecurity / benefits : 0
+  const benefitDetail = results.taxableSocialSecurity <= 0
+    ? `None of ${formatMoney(benefits)} is taxed at this income`
+    : `${Math.round(benefitShare * 100)}% of ${formatMoney(benefits)} in benefits${benefitShare >= 0.85 - 1e-9 ? ', the most that’s taxed' : ''}`
+  const hasNonWageIncome = results.pensionIncome > 0 || benefits > 0
+  const caFooter = ca && [
+    isCaliforniaProvisional(inputs.year) && `Uses the latest published brackets until California releases ${inputs.year} figures.`,
+    results.taxableSocialSecurity > 0 && `California doesn’t tax Social Security, so the ${formatMoney(results.taxableSocialSecurity)} taxed federally is left out.`,
+  ].filter(Boolean).join(' ')
   const tips = [
     results.potentialSavings401k && hasSavings(results.potentialSavings401k) && {
       label: `Add ${formatMoney(results.potentialSavings401k.additional401k)} to your 401(k)`,
@@ -187,29 +214,40 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
           className="mt-1 block font-display text-[44px] font-medium tracking-[-0.02em] tabular-nums sm:text-[56px]"
         />
         <p className="glow-dim mt-2 text-[17px] tabular-nums">About {formatMoney(takeHome / 12)} a month</p>
+        {/* Each tile is a column with its value at the bottom, so values line up when a label wraps */}
         <div className={`mt-6 grid border-t border-white/10 pt-4 ${ca ? 'grid-cols-3' : 'grid-cols-2'}`}>
-          <div>
+          <div className="flex flex-col justify-between">
             <p className="glow-dim text-[14px]">{federalLabel}</p>
             <p className="mt-0.5 text-[21px] font-semibold tabular-nums">{formatMoney(Math.abs(results.netIncomeTax))}</p>
           </div>
+          <div className={`flex flex-col justify-between border-l border-white/10 ${ca ? 'pl-3' : 'pl-4'}`}>
+            <p className="glow-dim text-[14px]">Federal effective rate</p>
+            <p className="mt-0.5 text-[21px] font-semibold tabular-nums">{formatPercentage(results.effectiveRate)}</p>
+          </div>
           {ca && (
-            <div className="border-l border-white/10 pl-3">
+            <div className="flex flex-col justify-between border-l border-white/10 pl-3">
               <p className="glow-dim text-[14px]">California</p>
               <p className="mt-0.5 text-[21px] font-semibold tabular-nums">{formatMoney(results.stateIncomeTax)}</p>
             </div>
           )}
-          <div className={`border-l border-white/10 ${ca ? 'pl-3' : 'pl-4'}`}>
-            <p className="glow-dim text-[14px]">Effective rate</p>
-            <p className="mt-0.5 text-[21px] font-semibold tabular-nums">{formatPercentage(results.effectiveRate)}</p>
-          </div>
         </div>
         <p className="glow-dim mt-4 text-[14px] leading-[1.43]">After income tax, payroll tax{ca ? ', SDI' : ''} and what you set aside for retirement and health accounts.</p>
       </section>
 
       {/* Breakdown */}
       <Group title="How it adds up">
-        <ValueRow label="Gross income" value={formatMoney(results.grossIncome)} />
-        <ValueRow label="Pre-tax deductions" value={minus(results.totalDeductions)} />
+        {(results.grossIncome > 0 || !hasNonWageIncome) && <ValueRow label="Wages" value={formatMoney(results.grossIncome)} />}
+        {results.pensionIncome > 0 && <ValueRow label="Pensions and IRA withdrawals" value={formatMoney(results.pensionIncome)} />}
+        {benefits > 0 && (
+          <ValueRow label="Social Security, taxable part" detail={benefitDetail} value={formatMoney(results.taxableSocialSecurity)} />
+        )}
+        <ValueRow
+          label="Pre-tax deductions"
+          detail={results.rothCatchUpContributions > 0
+            ? `Not the ${formatMoney(results.rothCatchUpContributions)} Roth catch-up, which is taxed now`
+            : undefined}
+          value={minus(results.totalDeductions)}
+        />
         <ValueRow label="Standard deduction" value={minus(results.standardDeduction)} />
         {results.seniorDeduction > 0 && (
           <ValueRow label="Senior deduction" value={minus(results.seniorDeduction)} />
@@ -246,17 +284,17 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
         ))}
       </Group>
 
-      <Group title="Payroll taxes">
+      <Group
+        title="Payroll taxes"
+        footer={hasNonWageIncome ? 'Only wages owe payroll tax. Pensions and Social Security don’t.' : undefined}
+      >
         <ValueRow label="Social Security" detail="6.2% up to the yearly wage cap" value={formatMoney(results.socialSecurityTax)} />
         <ValueRow label="Medicare" detail={hasAdditionalMedicare ? '1.45% + 0.9% on high wages' : '1.45%'} value={formatMoney(results.medicareTax)} />
         <ValueRow label="Total payroll tax" value={formatMoney(results.payrollTax)} emphasis />
       </Group>
 
       {ca && (
-        <Group
-          title="California"
-          footer={isCaliforniaProvisional(inputs.year) ? `Uses the latest published brackets until California releases ${inputs.year} figures.` : undefined}
-        >
+        <Group title="California" footer={caFooter || undefined}>
           <ValueRow label="California taxable income" value={formatMoney(ca.taxableIncome)} />
           <ValueRow label="Tax before credits" detail={`Top bracket ${formatPercentage(ca.marginalRate)}`} value={formatMoney(ca.taxBeforeCredits)} />
           {ca.exemptionCredits > 0 && <ValueRow label="Exemption credits" value={minus(ca.exemptionCredits)} tone="positive" />}
@@ -265,7 +303,9 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
           <ValueRow label="California income tax" value={formatMoney(results.stateIncomeTax)} emphasis />
           <ValueRow
             label="State disability insurance"
-            detail={`SDI, ${formatPercentage(results.statePayrollTax / Math.max(1, results.payrollWages) * 100)} of wages`}
+            detail={results.payrollWages > 0
+              ? `SDI, ${formatPercentage(CALIFORNIA_DATA[inputs.year].sdiRate * 100)} of wages`
+              : 'SDI is only on wages'}
             value={formatMoney(results.statePayrollTax)}
           />
           {caBreakdown.length > 0 && (
@@ -313,6 +353,16 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
           ))}
         </Group>
       )}
+
+      {/* Results read like advice, so say plainly what they are and what they don't count */}
+      <Group
+        title="What it leaves out"
+        footer={`These are estimates based on published IRS${ca ? ' and FTB' : ''} figures, not tax or financial advice. Your actual tax and IRA limits depend on your full return, so check with a tax professional before acting on them.`}
+      >
+        {leftOut(Boolean(ca)).map(item => (
+          <ValueRow key={item.label} label={item.label} detail={item.detail} value={null} />
+        ))}
+      </Group>
     </div>
   )
 }

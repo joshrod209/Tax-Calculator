@@ -1036,10 +1036,23 @@ extension View {
 
 /// Glow toggle (Glowline kit 2): the track fills with the spectrum and blooms when on;
 /// the knob position carries the state too, so it never relies on color alone.
+/// Disabled (`.disabled(true)`), the track dims and taps do nothing; the label stays readable,
+/// since its caption says why the switch is locked.
 struct GlowToggleStyle: ToggleStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     func makeBody(configuration: Configuration) -> some View {
+        GlowToggle(configuration: configuration)
+    }
+}
+
+private struct GlowToggle: View {
+    let configuration: ToggleStyleConfiguration
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+    /// The haptic follows taps rather than the value, so a switch that turns on by itself
+    /// (a 401(k) amount locking plan coverage on) stays quiet
+    @State private var taps = 0
+
+    var body: some View {
         let on = configuration.isOn
         let spectrum = LinearGradient(colors: glowSpec, startPoint: .leading, endPoint: .trailing)
         HStack {
@@ -1054,14 +1067,38 @@ struct GlowToggleStyle: ToggleStyle {
             }
             .frame(width: 51, height: 31)
             .background(Capsule().fill(spectrum).blur(radius: 8).opacity(on ? 0.55 : 0))
+            .opacity(isEnabled ? 1 : 0.45)
             .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.7), value: on)
         }
         .contentShape(Rectangle())
-        .onTapGesture { configuration.isOn.toggle() }
-        .sensoryFeedback(.selection, trigger: on)
+        .onTapGesture { toggle() }
+        .sensoryFeedback(.selection, trigger: taps)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(on ? "On" : "Off")
-        .accessibilityAction { configuration.isOn.toggle() }
+        .accessibilityAction { toggle() }
+    }
+
+    private func toggle() {
+        guard isEnabled else { return }
+        configuration.isOn.toggle()
+        taps += 1
+    }
+}
+
+/// A toggle's title with an optional caption under it, styled like CurrencyField's caption.
+struct ToggleLabel: View {
+    let title: String
+    var caption: String? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+            if let caption {
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 }

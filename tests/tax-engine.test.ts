@@ -9,6 +9,7 @@ import { calculateTaxBracketBreakdown } from '../lib/utils';
 import { checkRothIRAEligibility, calculateIRAContributionRecommendations, calculateTraditionalIRADeductible, iraCoaching } from '../lib/ira-calculations';
 import { TAX_YEAR_DATA, type FilingStatus, type TaxYear } from '../lib/data';
 import { CALIFORNIA_DATA, calculateStateTax, californiaScheduleTax, californiaBracketBreakdown } from '../lib/state-tax';
+import { contributionLimits, normalizeInputs } from '../lib/limits';
 
 interface FixtureCase {
     name: string;
@@ -16,19 +17,28 @@ interface FixtureCase {
     expected: Record<string, number>;
 }
 
+/** Cleaned-up inputs or limits: fields can be numbers, switches or an age group */
+interface FieldCase {
+    name: string;
+    inputs: Partial<TaxInputs>;
+    expected: Record<string, number | boolean | string>;
+}
+
 const defaults: TaxInputs = {
     year: 2026,
     filingStatus: 'single',
     grossIncome: 0,
     spouseWages: 0,
-    isAge50Plus: false,
-    isAge65Plus: false,
-    isSpouseAge50Plus: false,
-    isSpouseAge65Plus: false,
+    pensionIncome: 0,
+    socialSecurityBenefits: 0,
+    ageGroup: 'under50',
+    spouseAgeGroup: 'under50',
     numChildren: 0,
     numOtherDependents: 0,
     retirementContributions: 0,
     spouseRetirementContributions: 0,
+    isHighEarnerLastYear: false,
+    isSpouseHighEarnerLastYear: false,
     iraContributions: 0,
     spouseIraContributions: 0,
     isNonDeductibleIRA: false,
@@ -37,8 +47,10 @@ const defaults: TaxInputs = {
     hsaContributions: 0,
     healthInsurancePremiums: 0,
     fsaContributions: 0,
+    spouseFsaContributions: 0,
     studentLoanInterest: 0,
     educatorExpenses: 0,
+    spouseEducatorExpenses: 0,
     isCoveredByEmployerPlan: false,
     isSpouseCoveredByEmployerPlan: false,
     qualifiedTips: 0,
@@ -61,8 +73,10 @@ interface RothCase {
     expectedEligible: boolean;
 }
 
-const { cases, rothCases, caTaxTable2025, caScheduleCases } = JSON.parse(readFileSync(fixturePath, 'utf8')) as {
+const { cases, limitCases, normalizeCases, rothCases, caTaxTable2025, caScheduleCases } = JSON.parse(readFileSync(fixturePath, 'utf8')) as {
     cases: FixtureCase[];
+    limitCases: FieldCase[];
+    normalizeCases: FieldCase[];
     rothCases: RothCase[];
     caTaxTable2025: { rows: [number, number, number, number, number][] };
     caScheduleCases: { cases: { year: TaxYear; filingStatus: FilingStatus; taxableIncome: number; expectedTax: number }[] };
@@ -77,8 +91,9 @@ test('California 2025 tax matches FTB tax table rows', () => {
             const std = status === 'marriedJointly' || status === 'headOfHousehold' ? ca.standardDeduction.joint : ca.standardDeduction.single;
             for (const taxable of [from, Math.floor((from + to) / 2), to]) {
                 const r = calculateStateTax({
-                    state: 'CA', year: 2025, filingStatus: status, isAge65Plus: false, isSpouseAge65Plus: false,
-                    numChildren: 0, numOtherDependents: 0, hsaContributions: 0, educatorExpenses: 0, isRenter: false
+                    state: 'CA', year: 2025, filingStatus: status, ageGroup: 'under50', spouseAgeGroup: 'under50',
+                    numChildren: 0, numOtherDependents: 0, hsaContributions: 0, educatorExpenses: 0,
+                    spouseEducatorExpenses: 0, isRenter: false
                 }, taxable + std, 0)!;
                 assert.equal(r.taxBeforeCredits, row[col], `${status} taxable ${taxable}`);
             }
@@ -113,6 +128,29 @@ for (const c of cases) {
             Math.abs(sum - result.taxBeforeCredits) < 0.01,
             `bracket breakdown sums to ${sum}, taxBeforeCredits is ${result.taxBeforeCredits}`
         );
+    });
+}
+
+for (const c of limitCases) {
+    test(`Limits: ${c.name}`, () => {
+        const limits = contributionLimits({ ...defaults, ...c.inputs }) as unknown as Record<string, unknown>;
+        for (const [key, expected] of Object.entries(c.expected)) {
+            assert.equal(limits[key], expected, key);
+        }
+    });
+}
+
+for (const c of normalizeCases) {
+    test(`Clean-up: ${c.name}`, () => {
+        const original = { ...defaults, ...c.inputs };
+        const cleaned = normalizeInputs(original) as unknown as Record<string, unknown>;
+        for (const [key, expected] of Object.entries(c.expected)) {
+            assert.equal(cleaned[key], expected, key);
+        }
+        // Pure: what was typed stays as it was (the web form restores it when a switch goes back)
+        assert.deepEqual(original, { ...defaults, ...c.inputs });
+        // Cleaning twice changes nothing
+        assert.deepEqual(normalizeInputs(cleaned as unknown as TaxInputs), cleaned);
     });
 }
 

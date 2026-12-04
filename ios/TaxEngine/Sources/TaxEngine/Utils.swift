@@ -27,21 +27,6 @@ public func calculateStandardDeduction(
     return deduction
 }
 
-/// Income after payroll pre-tax items and educator expenses, before the IRA and
-/// student loan interest deductions (the MAGI for IRA deductibility and Roth eligibility).
-public func calculateMAGI(
-    grossIncome: Double,
-    retirementContributions: Double,
-    hsaContributions: Double,
-    healthInsurancePremiums: Double,
-    fsaContributions: Double,
-    educatorExpenses: Double
-) -> Double {
-    // Same left-to-right subtraction order as the TS version
-    Swift.max(0, grossIncome - retirementContributions - hsaContributions -
-        healthInsurancePremiums - fsaContributions - educatorExpenses)
-}
-
 /// Matches on the upper bound only, so fractional incomes (e.g. 11,925.50) land in a bracket.
 public func findTaxBracket(taxableIncome: Double, filingStatus: FilingStatus, year: TaxYear) -> TaxBracket {
     let brackets = getTaxYearData(year).brackets[filingStatus]

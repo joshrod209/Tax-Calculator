@@ -1,5 +1,6 @@
 // State income tax. California only for now; add a state by adding its data and a calculator here.
 import type { FilingStatus, TaxYear } from './data';
+import { ageFlags, type AgeGroup } from './limits';
 
 export type StateCode = 'none' | 'CA';
 
@@ -151,18 +152,20 @@ export interface StateTaxInputs {
     state: StateCode;
     year: TaxYear;
     filingStatus: FilingStatus;
-    isAge65Plus: boolean;
-    isSpouseAge65Plus: boolean;
+    ageGroup: AgeGroup;
+    spouseAgeGroup: AgeGroup;
     numChildren: number;
     numOtherDependents: number;
     hsaContributions: number;
     educatorExpenses: number;
+    /** Joint returns only */
+    spouseEducatorExpenses: number;
     isRenter: boolean;
 }
 
 export interface StateTaxResult {
     state: StateCode;
-    /** State AGI: federal AGI plus items the state doesn't allow */
+    /** State AGI: federal AGI plus items the state doesn't allow, less Social Security */
     stateAgi: number;
     standardDeduction: number;
     taxableIncome: number;
@@ -179,17 +182,20 @@ export interface StateTaxResult {
 }
 
 /**
- * California resident income tax (Form 540) on wages, using the standard deduction.
- * Starts from federal AGI and adds back what California doesn't allow (HSA
- * contributions, educator expenses). California has no tips, overtime, car loan,
- * or senior deduction. CalEITC and the Young Child Tax Credit aren't modeled.
+ * California resident income tax (Form 540), using the standard deduction.
+ * Starts from federal AGI, adds back what California doesn't allow (HSA
+ * contributions, educator expenses) and takes out the Social Security in it, which
+ * California doesn't tax (pensions it does). California has no tips, overtime, car
+ * loan, or senior deduction. CalEITC and the Young Child Tax Credit aren't modeled.
  * Up to $100,000 of taxable income the tax comes from FTB's tax table (whole
  * dollars); above that, from the rate schedule.
  */
 export function calculateStateTax(
     inputs: StateTaxInputs,
     federalAgi: number,
-    payrollWages: number
+    payrollWages: number,
+    /** The Social Security included in federal AGI */
+    taxableSocialSecurity = 0
 ): StateTaxResult | null {
     if (inputs.state !== 'CA') return null;
 
@@ -198,7 +204,8 @@ export function calculateStateTax(
     const isJoint = status === 'marriedJointly';
     const usesJointAmounts = isJoint || status === 'headOfHousehold';
 
-    const stateAgi = federalAgi + inputs.hsaContributions + inputs.educatorExpenses;
+    const educatorExpenses = inputs.educatorExpenses + (isJoint ? inputs.spouseEducatorExpenses : 0);
+    const stateAgi = federalAgi + inputs.hsaContributions + educatorExpenses - taxableSocialSecurity;
     const standardDeduction = usesJointAmounts ? ca.standardDeduction.joint : ca.standardDeduction.single;
     const taxableIncome = Math.max(0, stateAgi - standardDeduction);
 
@@ -214,7 +221,8 @@ export function calculateStateTax(
     // Form 540 lines 7–10: one personal credit each (two on a joint return), one more per
     // person 65+, and one per dependent. The AGI Limitation Worksheet uses federal AGI.
     const personalCount =
-        (isJoint ? 2 : 1) + (inputs.isAge65Plus ? 1 : 0) + (isJoint && inputs.isSpouseAge65Plus ? 1 : 0);
+        (isJoint ? 2 : 1) + (ageFlags(inputs.ageGroup).isAge65Plus ? 1 : 0) +
+        (isJoint && ageFlags(inputs.spouseAgeGroup).isAge65Plus ? 1 : 0);
     const dependentCount = Math.max(0, inputs.numChildren) + Math.max(0, inputs.numOtherDependents);
     const step = status === 'marriedSeparately' ? 1250 : 2500;
     const over = Math.max(0, federalAgi - ca.exemptionPhaseOut[status]);
