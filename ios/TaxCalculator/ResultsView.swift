@@ -139,6 +139,12 @@ struct BreakdownCard: View {
                 AmountRow(label: "Gross Income", value: formatMoney(result.grossIncome))
                 if result.totalDeductions > 0 {
                     AmountRow(label: "Pre-Tax Deductions", value: "−" + formatMoney(result.totalDeductions))
+                    if result.rothCatchUpContributions > 0 {
+                        Text("Not the \(formatMoney(result.rothCatchUpContributions)) Roth catch-up, which is taxed now")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 AmountRow(label: "Standard Deduction", value: "−" + formatMoney(result.standardDeduction))
                 if result.seniorDeduction > 0 {

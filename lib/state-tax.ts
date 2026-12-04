@@ -1,5 +1,6 @@
 // State income tax. California only for now; add a state by adding its data and a calculator here.
 import type { FilingStatus, TaxYear } from './data';
+import { ageFlags, type AgeGroup } from './limits';
 
 export type StateCode = 'none' | 'CA';
 
@@ -151,12 +152,14 @@ export interface StateTaxInputs {
     state: StateCode;
     year: TaxYear;
     filingStatus: FilingStatus;
-    isAge65Plus: boolean;
-    isSpouseAge65Plus: boolean;
+    ageGroup: AgeGroup;
+    spouseAgeGroup: AgeGroup;
     numChildren: number;
     numOtherDependents: number;
     hsaContributions: number;
     educatorExpenses: number;
+    /** Joint returns only */
+    spouseEducatorExpenses: number;
     isRenter: boolean;
 }
 
@@ -198,7 +201,8 @@ export function calculateStateTax(
     const isJoint = status === 'marriedJointly';
     const usesJointAmounts = isJoint || status === 'headOfHousehold';
 
-    const stateAgi = federalAgi + inputs.hsaContributions + inputs.educatorExpenses;
+    const educatorExpenses = inputs.educatorExpenses + (isJoint ? inputs.spouseEducatorExpenses : 0);
+    const stateAgi = federalAgi + inputs.hsaContributions + educatorExpenses;
     const standardDeduction = usesJointAmounts ? ca.standardDeduction.joint : ca.standardDeduction.single;
     const taxableIncome = Math.max(0, stateAgi - standardDeduction);
 
@@ -214,7 +218,8 @@ export function calculateStateTax(
     // Form 540 lines 7–10: one personal credit each (two on a joint return), one more per
     // person 65+, and one per dependent. The AGI Limitation Worksheet uses federal AGI.
     const personalCount =
-        (isJoint ? 2 : 1) + (inputs.isAge65Plus ? 1 : 0) + (isJoint && inputs.isSpouseAge65Plus ? 1 : 0);
+        (isJoint ? 2 : 1) + (ageFlags(inputs.ageGroup).isAge65Plus ? 1 : 0) +
+        (isJoint && ageFlags(inputs.spouseAgeGroup).isAge65Plus ? 1 : 0);
     const dependentCount = Math.max(0, inputs.numChildren) + Math.max(0, inputs.numOtherDependents);
     const step = status === 'marriedSeparately' ? 1250 : 2500;
     const over = Math.max(0, federalAgi - ca.exemptionPhaseOut[status]);

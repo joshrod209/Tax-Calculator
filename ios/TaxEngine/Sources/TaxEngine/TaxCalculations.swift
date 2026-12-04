@@ -8,17 +8,22 @@ public struct TaxInputs: Codable, Sendable, Equatable {
     public var grossIncome: Double = 0
     /// Joint returns: the part of grossIncome your spouse earns (each worker has their own Social Security wage base)
     public var spouseWages: Double = 0
-    public var isAge50Plus = false
-    public var isAge65Plus = false
-    public var isSpouseAge50Plus = false
-    public var isSpouseAge65Plus = false
+    /// Age on December 31 of the tax year
+    public var ageGroup: AgeGroup = .under50
+    /// Spouse's age on December 31; joint returns only
+    public var spouseAgeGroup: AgeGroup = .under50
     /// Qualifying children under 17 (Child Tax Credit)
     public var numChildren = 0
     /// Other dependents (Credit for Other Dependents)
     public var numOtherDependents = 0
+    /// 401(k)/403(b) deferrals, pre-tax unless a catch-up has to be Roth (see isHighEarnerLastYear)
     public var retirementContributions: Double = 0
     /// Spouse's 401(k)/403(b); joint returns only
     public var spouseRetirementContributions: Double = 0
+    /// Pay from this employer last year was over the Roth catch-up threshold ($150,000 for
+    /// 2026), so any 401(k) catch-up has to go in as Roth and doesn't lower taxable income
+    public var isHighEarnerLastYear = false
+    public var isSpouseHighEarnerLastYear = false
     public var iraContributions: Double = 0
     public var spouseIraContributions: Double = 0
     /// Traditional IRA contribution marked non-deductible (e.g. backdoor Roth)
@@ -27,9 +32,15 @@ public struct TaxInputs: Codable, Sendable, Equatable {
     public var hsaCoverageType: HSACoverageType = .none
     public var hsaContributions: Double = 0
     public var healthInsurancePremiums: Double = 0
+    /// Health FSA through your employer
     public var fsaContributions: Double = 0
+    /// Spouse's health FSA through their own employer (each has their own limit); joint returns only
+    public var spouseFsaContributions: Double = 0
     public var studentLoanInterest: Double = 0
     public var educatorExpenses: Double = 0
+    /// Spouse's own educator expenses ($300 limit each); joint returns only
+    public var spouseEducatorExpenses: Double = 0
+    /// The workplace plan switch. Making 401(k) deferrals counts as coverage either way (see isCoveredByPlan).
     public var isCoveredByEmployerPlan = false
     public var isSpouseCoveredByEmployerPlan = false
     /// Tips from a tipped occupation, already included in grossIncome
@@ -47,11 +58,13 @@ public struct TaxInputs: Codable, Sendable, Equatable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case year, filingStatus, grossIncome, spouseWages, isAge50Plus, isAge65Plus, isSpouseAge50Plus, isSpouseAge65Plus,
+        case year, filingStatus, grossIncome, spouseWages, ageGroup, spouseAgeGroup,
              numChildren, numOtherDependents, retirementContributions, spouseRetirementContributions,
+             isHighEarnerLastYear, isSpouseHighEarnerLastYear,
              iraContributions, spouseIraContributions, isNonDeductibleIRA, isSpouseNonDeductibleIRA,
-             hsaCoverageType, hsaContributions, healthInsurancePremiums, fsaContributions,
-             studentLoanInterest, educatorExpenses, isCoveredByEmployerPlan, isSpouseCoveredByEmployerPlan,
+             hsaCoverageType, hsaContributions, healthInsurancePremiums, fsaContributions, spouseFsaContributions,
+             studentLoanInterest, educatorExpenses, spouseEducatorExpenses,
+             isCoveredByEmployerPlan, isSpouseCoveredByEmployerPlan,
              qualifiedTips, qualifiedOvertime, carLoanInterest, charitableDonations, state, isRenter
     }
 
@@ -65,14 +78,14 @@ public struct TaxInputs: Codable, Sendable, Equatable {
         filingStatus = try v(.filingStatus, filingStatus)
         grossIncome = try v(.grossIncome, grossIncome)
         spouseWages = try v(.spouseWages, spouseWages)
-        isAge50Plus = try v(.isAge50Plus, isAge50Plus)
-        isAge65Plus = try v(.isAge65Plus, isAge65Plus)
-        isSpouseAge50Plus = try v(.isSpouseAge50Plus, isSpouseAge50Plus)
-        isSpouseAge65Plus = try v(.isSpouseAge65Plus, isSpouseAge65Plus)
+        ageGroup = try v(.ageGroup, ageGroup)
+        spouseAgeGroup = try v(.spouseAgeGroup, spouseAgeGroup)
         numChildren = try v(.numChildren, numChildren)
         numOtherDependents = try v(.numOtherDependents, numOtherDependents)
         retirementContributions = try v(.retirementContributions, retirementContributions)
         spouseRetirementContributions = try v(.spouseRetirementContributions, spouseRetirementContributions)
+        isHighEarnerLastYear = try v(.isHighEarnerLastYear, isHighEarnerLastYear)
+        isSpouseHighEarnerLastYear = try v(.isSpouseHighEarnerLastYear, isSpouseHighEarnerLastYear)
         iraContributions = try v(.iraContributions, iraContributions)
         spouseIraContributions = try v(.spouseIraContributions, spouseIraContributions)
         isNonDeductibleIRA = try v(.isNonDeductibleIRA, isNonDeductibleIRA)
@@ -81,8 +94,10 @@ public struct TaxInputs: Codable, Sendable, Equatable {
         hsaContributions = try v(.hsaContributions, hsaContributions)
         healthInsurancePremiums = try v(.healthInsurancePremiums, healthInsurancePremiums)
         fsaContributions = try v(.fsaContributions, fsaContributions)
+        spouseFsaContributions = try v(.spouseFsaContributions, spouseFsaContributions)
         studentLoanInterest = try v(.studentLoanInterest, studentLoanInterest)
         educatorExpenses = try v(.educatorExpenses, educatorExpenses)
+        spouseEducatorExpenses = try v(.spouseEducatorExpenses, spouseEducatorExpenses)
         isCoveredByEmployerPlan = try v(.isCoveredByEmployerPlan, isCoveredByEmployerPlan)
         isSpouseCoveredByEmployerPlan = try v(.isSpouseCoveredByEmployerPlan, isSpouseCoveredByEmployerPlan)
         qualifiedTips = try v(.qualifiedTips, qualifiedTips)
@@ -92,9 +107,6 @@ public struct TaxInputs: Codable, Sendable, Equatable {
         state = try v(.state, state)
         isRenter = try v(.isRenter, isRenter)
     }
-
-    var isCatchUpEligible: Bool { isAge50Plus || isAge65Plus }
-    var isSpouseCatchUpEligible: Bool { isSpouseAge50Plus || isSpouseAge65Plus }
 }
 
 public struct PotentialSavings: Codable, Sendable, Equatable {
@@ -167,8 +179,10 @@ public struct TaxCalculationResult: Codable, Sendable, Equatable {
     public let fsaContributions: Double
     public let studentLoanInterest: Double
     public let educatorExpenses: Double
-    /// Above-the-line deductions actually allowed (deductible IRA amounts, phased student loan interest)
+    /// Above-the-line deductions actually allowed (pre-tax 401(k), deductible IRA amounts, phased student loan interest)
     public let totalDeductions: Double
+    /// 401(k) catch-up that has to go in as Roth: in totalContributions, not in totalDeductions
+    public let rothCatchUpContributions: Double
     /// Cash set aside from pay: retirement, IRA, HSA, premiums, FSA
     public let totalContributions: Double
     /// Income tax rate after all credits, as % of gross income
@@ -211,15 +225,19 @@ func computeTax(_ inputs: TaxInputs) -> TaxCore {
     let year = inputs.year
     let data = getTaxYearData(year)
     let isJoint = status == .marriedJointly
-    let spouseRetirement = isJoint ? inputs.spouseRetirementContributions : 0
+    let you = inputs.ageGroup
+    let spouse = inputs.spouseAgeGroup
+    // Catch-ups that have to be Roth don't lower taxable income
+    let retirement = retirementSplit(inputs)
+    let educatorExpenses = totalEducatorExpenses(inputs)
 
     let magi = calculateMAGI(
         grossIncome: inputs.grossIncome,
-        retirementContributions: inputs.retirementContributions + spouseRetirement,
+        retirementContributions: retirement.preTax + retirement.spousePreTax,
         hsaContributions: inputs.hsaContributions,
         healthInsurancePremiums: inputs.healthInsurancePremiums,
-        fsaContributions: inputs.fsaContributions,
-        educatorExpenses: inputs.educatorExpenses
+        fsaContributions: totalFsa(inputs),
+        educatorExpenses: educatorExpenses
     )
 
     // IRA contributions are limited to taxable compensation (wages after pre-tax
@@ -228,14 +246,17 @@ func computeTax(_ inputs: TaxInputs) -> TaxCore {
     let yourIraBasis = min(inputs.iraContributions, compensation)
     let spouseIraBasis = min(inputs.spouseIraContributions, max(0, compensation - inputs.iraContributions))
 
+    // 401(k) deferrals count as workplace plan coverage even with the switch off
+    let youCovered = inputs.isCoveredByPlan
+    let spouseCovered = inputs.isSpouseCoveredByPlan
     let iraDeductionInfo = calculateTraditionalIRADeductible(
         magi: magi,
         filingStatus: status,
-        isCoveredByEmployerPlan: inputs.isCoveredByEmployerPlan,
-        isSpouseCoveredByEmployerPlan: inputs.isSpouseCoveredByEmployerPlan,
+        isCoveredByEmployerPlan: youCovered,
+        isSpouseCoveredByEmployerPlan: spouseCovered,
         iraContribution: yourIraBasis,
         year: year,
-        isEligibleForCatchUp: inputs.isCatchUpEligible
+        isEligibleForCatchUp: you.isAge50Plus
     )
 
     var spouseIraDeductionInfo: IRADeductionInfo?
@@ -243,11 +264,11 @@ func computeTax(_ inputs: TaxInputs) -> TaxCore {
         spouseIraDeductionInfo = calculateTraditionalIRADeductible(
             magi: magi,
             filingStatus: status,
-            isCoveredByEmployerPlan: inputs.isSpouseCoveredByEmployerPlan,
-            isSpouseCoveredByEmployerPlan: inputs.isCoveredByEmployerPlan,
+            isCoveredByEmployerPlan: spouseCovered,
+            isSpouseCoveredByEmployerPlan: youCovered,
             iraContribution: spouseIraBasis,
             year: year,
-            isEligibleForCatchUp: inputs.isSpouseCatchUpEligible
+            isEligibleForCatchUp: spouse.isAge50Plus
         )
     }
     // A contribution marked non-deductible is never deducted, whatever the limits allow
@@ -268,16 +289,16 @@ func computeTax(_ inputs: TaxInputs) -> TaxCore {
 
     let standardDeduction = calculateStandardDeduction(
         filingStatus: status,
-        isAge65Plus: inputs.isAge65Plus,
+        isAge65Plus: you.isAge65Plus,
         year: year,
-        isSpouseAge65Plus: inputs.isSpouseAge65Plus
+        isSpouseAge65Plus: spouse.isAge65Plus
     )
 
     // Senior deduction: $6,000 per qualifying person, each reduced by 6% of MAGI over
     // the threshold. Married couples must file jointly to claim it.
     var seniorDeduction = 0.0
     if status != .marriedSeparately {
-        let qualifying = (inputs.isAge65Plus ? 1.0 : 0) + (isJoint && inputs.isSpouseAge65Plus ? 1.0 : 0)
+        let qualifying = (you.isAge65Plus ? 1.0 : 0) + (isJoint && spouse.isAge65Plus ? 1.0 : 0)
         let senior = data.seniorDeduction
         let threshold = isJoint ? senior.joint : senior.other
         let perPerson = max(0, senior.amount - senior.phaseOutRate * max(0, agi - threshold))
@@ -324,7 +345,7 @@ func computeTax(_ inputs: TaxInputs) -> TaxCore {
     // cafeteria-plan deductions). The 3+ children alternative needs the Earned Income
     // Credit, which isn't modeled, so only the 15% method is used.
     let refundable = data.refundableChildCredit
-    let earnedIncome = magi + inputs.educatorExpenses
+    let earnedIncome = magi + educatorExpenses
     let refundableChildCredit = max(0, min(
         allowedCredit - dependentCredit,
         Double(max(0, inputs.numChildren)) * refundable.maxPerChild,
@@ -370,9 +391,11 @@ public struct PayrollTax: Codable, Sendable, Equatable {
 public func calculatePayrollTax(_ inputs: TaxInputs) -> PayrollTax {
     let p = getTaxYearData(inputs.year).payroll
     let isJoint = inputs.filingStatus == .marriedJointly
-    let exempt = inputs.hsaContributions + inputs.healthInsurancePremiums + inputs.fsaContributions
+    let spouseFsa = isJoint ? inputs.spouseFsaContributions : 0
+    let exempt = inputs.hsaContributions + inputs.healthInsurancePremiums + inputs.fsaContributions + spouseFsa
     let payrollWages = max(0, inputs.grossIncome - exempt)
-    let spouseWages = isJoint ? min(max(0, inputs.spouseWages), payrollWages) : 0
+    // The spouse's own FSA comes out of the spouse's pay
+    let spouseWages = isJoint ? min(max(0, inputs.spouseWages - spouseFsa), payrollWages) : 0
     let yourWages = payrollWages - spouseWages
 
     let socialSecurityTax =
@@ -383,6 +406,16 @@ public func calculatePayrollTax(_ inputs: TaxInputs) -> PayrollTax {
 
     return PayrollTax(payrollWages: payrollWages, socialSecurityTax: socialSecurityTax,
                       medicareTax: medicareTax, payrollTax: socialSecurityTax + medicareTax)
+}
+
+/// Health FSA on the return: yours, plus your spouse's on a joint return
+private func totalFsa(_ inputs: TaxInputs) -> Double {
+    inputs.fsaContributions + (inputs.filingStatus == .marriedJointly ? inputs.spouseFsaContributions : 0)
+}
+
+/// Educator expenses on the return: yours, plus your spouse's on a joint return
+private func totalEducatorExpenses(_ inputs: TaxInputs) -> Double {
+    inputs.educatorExpenses + (inputs.filingStatus == .marriedJointly ? inputs.spouseEducatorExpenses : 0)
 }
 
 /// Federal plus state income tax for a set of inputs
@@ -420,22 +453,23 @@ public func estimateTaxSavings(
 
 /// Federal (and, when a state is selected, state) tax estimate for a set of inputs.
 public func calculateTax(_ inputs: TaxInputs) -> TaxCalculationResult {
-    let data = getTaxYearData(inputs.year)
     let isJoint = inputs.filingStatus == .marriedJointly
     let core = computeTax(inputs)
 
     let spouseIraContributions = isJoint ? inputs.spouseIraContributions : 0
     let spouseRetirementContributions = isJoint ? inputs.spouseRetirementContributions : 0
+    let retirement = retirementSplit(inputs)
+    let fsa = totalFsa(inputs)
 
     // Summed in the same order as the TS version so the floats match exactly
-    var totalDeductions = inputs.retirementContributions
-    totalDeductions += spouseRetirementContributions
+    var totalDeductions = retirement.preTax
+    totalDeductions += retirement.spousePreTax
     totalDeductions += core.iraDeduction
     totalDeductions += inputs.hsaContributions
     totalDeductions += inputs.healthInsurancePremiums
-    totalDeductions += inputs.fsaContributions
+    totalDeductions += fsa
     totalDeductions += core.studentLoanDeduction
-    totalDeductions += inputs.educatorExpenses
+    totalDeductions += totalEducatorExpenses(inputs)
 
     var totalContributions = inputs.retirementContributions
     totalContributions += spouseRetirementContributions
@@ -443,11 +477,12 @@ public func calculateTax(_ inputs: TaxInputs) -> TaxCalculationResult {
     totalContributions += spouseIraContributions
     totalContributions += inputs.hsaContributions
     totalContributions += inputs.healthInsurancePremiums
-    totalContributions += inputs.fsaContributions
+    totalContributions += fsa
 
-    let retirementLimit = inputs.isCatchUpEligible ? data.retirementLimit.max : data.retirementLimit.standard
-    let iraLimit = inputs.isCatchUpEligible ? data.iraLimit.max : data.iraLimit.standard
-    let spouseIraLimit = inputs.isSpouseCatchUpEligible ? data.iraLimit.max : data.iraLimit.standard
+    let limits = contributionLimits(inputs)
+    let retirementLimit = limits.retirement
+    let iraLimit = limits.ira
+    let spouseIraLimit = limits.spouseIra
 
     let payroll = calculatePayrollTax(inputs)
     let stateTax = calculateStateTax(inputs, federalAgi: core.agi, payrollWages: payroll.payrollWages)
@@ -489,6 +524,7 @@ public func calculateTax(_ inputs: TaxInputs) -> TaxCalculationResult {
         studentLoanInterest: inputs.studentLoanInterest,
         educatorExpenses: inputs.educatorExpenses,
         totalDeductions: totalDeductions,
+        rothCatchUpContributions: retirement.roth,
         totalContributions: totalContributions,
         effectiveRate: inputs.grossIncome > 0 ? (core.netIncomeTax / inputs.grossIncome) * 100 : 0,
         payrollWages: payroll.payrollWages,
@@ -529,7 +565,7 @@ public struct IRARecommendation: Sendable, Equatable {
 /// The web hook's Traditional/Roth recommendation, for you or (on a joint return) your spouse.
 /// Taxable compensation for IRA purposes: gross wages less pre-tax payroll deductions.
 public func iraCompensation(_ inputs: TaxInputs, magi: Double) -> Double {
-    max(0, magi + inputs.educatorExpenses)
+    max(0, magi + totalEducatorExpenses(inputs))
 }
 
 public func calculateIRARecommendation(
@@ -549,10 +585,10 @@ public func calculateIRARecommendation(
     let rec = calculateIRAContributionRecommendations(
         magi: result.magi,
         filingStatus: inputs.filingStatus,
-        isCoveredByEmployerPlan: forSpouse ? inputs.isSpouseCoveredByEmployerPlan : inputs.isCoveredByEmployerPlan,
-        isSpouseCoveredByEmployerPlan: forSpouse ? inputs.isCoveredByEmployerPlan : inputs.isSpouseCoveredByEmployerPlan,
+        isCoveredByEmployerPlan: forSpouse ? inputs.isSpouseCoveredByPlan : inputs.isCoveredByPlan,
+        isSpouseCoveredByEmployerPlan: forSpouse ? inputs.isCoveredByPlan : inputs.isSpouseCoveredByPlan,
         year: inputs.year,
-        isEligibleForCatchUp: forSpouse ? inputs.isSpouseCatchUpEligible : inputs.isCatchUpEligible,
+        isEligibleForCatchUp: forSpouse ? inputs.spouseAgeGroup.isAge50Plus : inputs.ageGroup.isAge50Plus,
         iraContribution: forSpouse ? inputs.spouseIraContributions : inputs.iraContributions,
         compensation: compensation
     )

@@ -28,7 +28,31 @@ private struct Fixture: Decodable {
         }
         let cases: [Case]
     }
+    /// A field's expected value: a number, true/false, or text (an age group)
+    enum Value: Decodable, Equatable, CustomStringConvertible {
+        case number(Double), bool(Bool), text(String)
+        init(from decoder: Decoder) throws {
+            let c = try decoder.singleValueContainer()
+            if let b = try? c.decode(Bool.self) { self = .bool(b) }
+            else if let d = try? c.decode(Double.self) { self = .number(d) }
+            else { self = .text(try c.decode(String.self)) }
+        }
+        var description: String {
+            switch self {
+            case .number(let d): return String(d)
+            case .bool(let b): return String(b)
+            case .text(let s): return s
+            }
+        }
+    }
+    struct FieldCase: Decodable {
+        let name: String
+        let inputs: TaxInputs
+        let expected: [String: Value]
+    }
     let cases: [Case]
+    let limitCases: [FieldCase]
+    let normalizeCases: [FieldCase]
     let rothCases: [RothCase]
     let caTaxTable2025: CATaxTable
     let caScheduleCases: CAScheduleCases
@@ -71,6 +95,43 @@ final class SharedFixtureTests: XCTestCase {
             )
             let sum = breakdown.reduce(0) { $0 + $1.taxInBracket }
             XCTAssertEqual(sum, result.taxBeforeCredits, accuracy: 0.01, "\(c.name): bracket breakdown sum")
+        }
+    }
+
+    /// The fields of an encoded value, read back as fixture values
+    private func fields<T: Encodable>(_ value: T) throws -> [String: Fixture.Value] {
+        try JSONDecoder().decode([String: Fixture.Value].self, from: JSONEncoder().encode(value))
+    }
+
+    private func check(_ actual: [String: Fixture.Value], _ c: Fixture.FieldCase) {
+        for (key, expected) in c.expected {
+            guard let value = actual[key] else {
+                XCTFail("\(c.name): no field \(key)")
+                continue
+            }
+            if case .number(let e) = expected, case .number(let a) = value {
+                XCTAssertEqual(a, e, accuracy: 0.005, "\(c.name): \(key)")
+            } else {
+                XCTAssertEqual(value, expected, "\(c.name): \(key)")
+            }
+        }
+    }
+
+    func testSharedLimitCases() throws {
+        let fixture = try loadFixture()
+        XCTAssertFalse(fixture.limitCases.isEmpty)
+        for c in fixture.limitCases {
+            check(try fields(contributionLimits(c.inputs)), c)
+        }
+    }
+
+    func testSharedCleanUpCases() throws {
+        let fixture = try loadFixture()
+        XCTAssertFalse(fixture.normalizeCases.isEmpty)
+        for c in fixture.normalizeCases {
+            let cleaned = c.inputs.normalized()
+            check(try fields(cleaned), c)
+            XCTAssertEqual(cleaned.normalized(), cleaned, "\(c.name): cleaning twice changes nothing")
         }
     }
 
@@ -151,13 +212,13 @@ final class TaxEngineTests: XCTestCase {
     }
 
     func testSenior65Plus() {
-        XCTAssertEqual(calculateTax(inputs { $0.grossIncome = 85_000; $0.isAge65Plus = true }).taxObligation, 8_521, accuracy: 0.005)
+        XCTAssertEqual(calculateTax(inputs { $0.grossIncome = 85_000; $0.ageGroup = .age65Plus }).taxObligation, 8_521, accuracy: 0.005)
         let joint = inputs {
             $0.year = .y2026
             $0.filingStatus = .marriedJointly
             $0.grossIncome = 100_000
-            $0.isAge65Plus = true
-            $0.isSpouseAge65Plus = true
+            $0.ageGroup = .age65Plus
+            $0.spouseAgeGroup = .age65Plus
         }
         XCTAssertEqual(calculateTax(joint).taxObligation, 5_804, accuracy: 0.005)
     }

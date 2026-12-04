@@ -85,6 +85,17 @@ public struct ContributionLimit: Sendable {
     public let max: Double
 }
 
+/// 401(k)/403(b) deferral limits
+public struct RetirementLimit: Sendable {
+    public let standard: Double
+    public let catchUp: Double
+    public let max: Double
+    /// SECURE 2.0: larger catch-up for anyone 60 to 63 at year end (in place of `catchUp`)
+    public let superCatchUp: Double
+    /// Catch-ups must be Roth when last year's pay from the employer was over this; nil before the rule starts
+    public let rothCatchUpWageThreshold: Double?
+}
+
 public struct TaxYearData: Sendable {
     public struct SeniorDeduction: Sendable {
         public let amount: Double
@@ -147,7 +158,7 @@ public struct TaxYearData: Sendable {
     public let carLoanInterestDeduction: PhasedDeduction
     /// Cash gifts to charity for people taking the standard deduction (starts 2026)
     public let charitableDeduction: JointOther<Double>
-    public let retirementLimit: ContributionLimit
+    public let retirementLimit: RetirementLimit
     public let iraLimit: ContributionLimit
     public let hsaLimit: HSALimit
     public let fsaLimit: Double
@@ -219,7 +230,8 @@ public let taxYearData: [TaxYear: TaxYearData] = [
         overtimeDeduction: .init(max: .init(joint: 25000, other: 12500), threshold: .init(joint: 300000, other: 150000), reductionPer1000: 100),
         carLoanInterestDeduction: .init(max: .init(joint: 10000, other: 10000), threshold: .init(joint: 200000, other: 100000), reductionPer1000: 200),
         charitableDeduction: .init(joint: 0, other: 0),
-        retirementLimit: .init(standard: 23500, catchUp: 7500, max: 31000),
+        // IRS transition relief covered 2025, so the Roth catch-up rule starts in 2026
+        retirementLimit: .init(standard: 23500, catchUp: 7500, max: 31000, superCatchUp: 11250, rothCatchUpWageThreshold: nil),
         iraLimit: .init(standard: 7000, catchUp: 1000, max: 8000),
         hsaLimit: .init(selfOnly: 4300, family: 8550, catchUp: 1000),
         fsaLimit: 3300,
@@ -284,7 +296,8 @@ public let taxYearData: [TaxYear: TaxYearData] = [
         overtimeDeduction: .init(max: .init(joint: 25000, other: 12500), threshold: .init(joint: 300000, other: 150000), reductionPer1000: 100),
         carLoanInterestDeduction: .init(max: .init(joint: 10000, other: 10000), threshold: .init(joint: 200000, other: 100000), reductionPer1000: 200),
         charitableDeduction: .init(joint: 2000, other: 1000),
-        retirementLimit: .init(standard: 24500, catchUp: 8000, max: 32500),
+        // Notice 2025-67: the 60-63 catch-up stays $11,250; Roth catch-up line is 2025 wages over $150,000
+        retirementLimit: .init(standard: 24500, catchUp: 8000, max: 32500, superCatchUp: 11250, rothCatchUpWageThreshold: 150000),
         iraLimit: .init(standard: 7500, catchUp: 1100, max: 8600),
         hsaLimit: .init(selfOnly: 4400, family: 8750, catchUp: 1000),
         fsaLimit: 3400,
@@ -350,7 +363,8 @@ public let taxYearData: [TaxYear: TaxYearData] = [
         overtimeDeduction: .init(max: .init(joint: 25000, other: 12500), threshold: .init(joint: 300000, other: 150000), reductionPer1000: 100),
         carLoanInterestDeduction: .init(max: .init(joint: 10000, other: 10000), threshold: .init(joint: 200000, other: 100000), reductionPer1000: 200),
         charitableDeduction: .init(joint: 2000, other: 1000),
-        retirementLimit: .init(standard: 25500, catchUp: 8500, max: 34000),
+        // Notice 2026-66: 60-63 catch-up $11,750; Roth catch-up line is 2026 wages over $155,000
+        retirementLimit: .init(standard: 25500, catchUp: 8500, max: 34000, superCatchUp: 11750, rothCatchUpWageThreshold: 155000),
         iraLimit: .init(standard: 7500, catchUp: 1100, max: 8600),
         hsaLimit: .init(selfOnly: 4500, family: 9000, catchUp: 1000),
         fsaLimit: 3500,

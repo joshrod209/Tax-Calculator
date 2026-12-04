@@ -209,7 +209,13 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
       {/* Breakdown */}
       <Group title="How it adds up">
         <ValueRow label="Gross income" value={formatMoney(results.grossIncome)} />
-        <ValueRow label="Pre-tax deductions" value={minus(results.totalDeductions)} />
+        <ValueRow
+          label="Pre-tax deductions"
+          detail={results.rothCatchUpContributions > 0
+            ? `Not the ${formatMoney(results.rothCatchUpContributions)} Roth catch-up, which is taxed now`
+            : undefined}
+          value={minus(results.totalDeductions)}
+        />
         <ValueRow label="Standard deduction" value={minus(results.standardDeduction)} />
         {results.seniorDeduction > 0 && (
           <ValueRow label="Senior deduction" value={minus(results.seniorDeduction)} />

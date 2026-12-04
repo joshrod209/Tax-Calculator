@@ -1,5 +1,5 @@
 {
-  "description": "Shared cases for the TypeScript engine (lib/) and the Swift TaxEngine (ios/TaxEngine). Inputs not listed default to 0/false, 2026, single. Expected values are compared to the cent; a dotted key such as \"stateTax.incomeTax\" reads a nested field. Every case also checks that the bracket breakdown sums to taxBeforeCredits. rothCases check the reduced Roth IRA limit (rounded up to $10, $200 minimum).",
+  "description": "Shared cases for the TypeScript engine (lib/) and the Swift TaxEngine (ios/TaxEngine). Inputs not listed default to 0/false, 2026, single, age under 50. Expected values are compared to the cent; a dotted key such as \"stateTax.incomeTax\" reads a nested field. Every case also checks that the bracket breakdown sums to taxBeforeCredits. limitCases check contributionLimits (age, coverage type and Roth catch-up rules); normalizeCases check the form clean-up both apps run before calculating (expected fields of the cleaned-up inputs). rothCases check the reduced Roth IRA limit (rounded up to $10, $200 minimum).",
   "cases": [
     {
       "name": "2025 single, $100k income",
@@ -55,7 +55,7 @@
       "inputs": {
         "year": 2025,
         "grossIncome": 85000,
-        "isAge65Plus": true
+        "ageGroup": "65plus"
       },
       "expected": {
         "taxObligation": 8521
@@ -67,8 +67,8 @@
         "year": 2026,
         "filingStatus": "marriedJointly",
         "grossIncome": 100000,
-        "isAge65Plus": true,
-        "isSpouseAge65Plus": true
+        "ageGroup": "65plus",
+        "spouseAgeGroup": "65plus"
       },
       "expected": {
         "taxObligation": 5804,
@@ -151,7 +151,7 @@
       "name": "2026 single, $85k, age 65+ (senior deduction phases down)",
       "inputs": {
         "grossIncome": 85000,
-        "isAge65Plus": true
+        "ageGroup": "65plus"
       },
       "expected": {
         "standardDeduction": 18150,
@@ -503,7 +503,7 @@
       "inputs": {
         "year": 2025,
         "grossIncome": 75000,
-        "isAge65Plus": true,
+        "ageGroup": "65plus",
         "state": "CA"
       },
       "expected": {
@@ -534,6 +534,476 @@
       },
       "expected": {
         "stateTax.exemptionCredits": 111
+      }
+    },
+    {
+      "name": "2026 single, $100k: a 401(k) counts as workplace plan coverage even with the switch off",
+      "inputs": {
+        "grossIncome": 100000,
+        "retirementContributions": 10000,
+        "iraContributions": 7500
+      },
+      "expected": {
+        "iraDeduction": 750,
+        "taxableIncome": 73150,
+        "taxObligation": 10805
+      }
+    },
+    {
+      "name": "2026 joint, $200k: a spouse 401(k) counts as the spouse's plan coverage",
+      "inputs": {
+        "filingStatus": "marriedJointly",
+        "grossIncome": 200000,
+        "spouseRetirementContributions": 10000,
+        "iraContributions": 7500,
+        "spouseIraContributions": 7500
+      },
+      "expected": {
+        "iraDeduction": 7500,
+        "taxObligation": 22490
+      }
+    },
+    {
+      "name": "2026 single 50+, paid over $150k last year: the $8,000 catch-up is Roth, not pre-tax",
+      "inputs": {
+        "grossIncome": 250000,
+        "ageGroup": "50to54",
+        "retirementContributions": 32500,
+        "isHighEarnerLastYear": true
+      },
+      "expected": {
+        "rothCatchUpContributions": 8000,
+        "totalDeductions": 24500,
+        "totalContributions": 32500,
+        "taxableIncome": 209400,
+        "taxObligation": 43464,
+        "takeHomePay": 158522
+      }
+    },
+    {
+      "name": "2026 single 50+, Roth catch-up: more 401(k) room saves no tax",
+      "inputs": {
+        "grossIncome": 250000,
+        "ageGroup": "50to54",
+        "retirementContributions": 24500,
+        "isHighEarnerLastYear": true
+      },
+      "expected": {
+        "maxAdditional401k": 8000,
+        "potentialSavingsMax401k.taxSavings": 0
+      }
+    },
+    {
+      "name": "2025: the Roth catch-up rule hasn't started, so all of it is pre-tax",
+      "inputs": {
+        "year": 2025,
+        "grossIncome": 250000,
+        "ageGroup": "50to54",
+        "retirementContributions": 31000,
+        "isHighEarnerLastYear": true
+      },
+      "expected": {
+        "rothCatchUpContributions": 0,
+        "totalDeductions": 31000,
+        "taxableIncome": 203250,
+        "taxObligation": 42103
+      }
+    },
+    {
+      "name": "2026 age 60 to 63: $35,750 401(k) limit, all pre-tax",
+      "inputs": {
+        "grossIncome": 140000,
+        "ageGroup": "60to63",
+        "retirementContributions": 35750
+      },
+      "expected": {
+        "retirementLimit": 35750,
+        "maxAdditional401k": 0,
+        "taxableIncome": 88150,
+        "taxObligation": 14105
+      }
+    },
+    {
+      "name": "2027 age 60 to 63, paid over $155k last year: $25,500 pre-tax, $11,750 Roth",
+      "inputs": {
+        "year": 2027,
+        "grossIncome": 300000,
+        "ageGroup": "60to63",
+        "retirementContributions": 37250,
+        "isHighEarnerLastYear": true
+      },
+      "expected": {
+        "retirementLimit": 37250,
+        "rothCatchUpContributions": 11750,
+        "taxableIncome": 257900,
+        "taxObligation": 58221
+      }
+    },
+    {
+      "name": "2026 joint: each spouse's health FSA and educator expenses count",
+      "inputs": {
+        "filingStatus": "marriedJointly",
+        "grossIncome": 120000,
+        "fsaContributions": 3400,
+        "spouseFsaContributions": 3400,
+        "educatorExpenses": 300,
+        "spouseEducatorExpenses": 300
+      },
+      "expected": {
+        "agi": 112600,
+        "taxableIncome": 80400,
+        "taxObligation": 9152,
+        "payrollWages": 113200,
+        "totalDeductions": 7400
+      }
+    },
+    {
+      "name": "2026 California joint adds back both educators' expenses",
+      "inputs": {
+        "filingStatus": "marriedJointly",
+        "grossIncome": 90000,
+        "educatorExpenses": 300,
+        "spouseEducatorExpenses": 300,
+        "state": "CA"
+      },
+      "expected": {
+        "agi": 89400,
+        "stateTax.stateAgi": 90000
+      }
+    },
+    {
+      "name": "2026 joint: the spouse's FSA comes out of the spouse's Social Security wages",
+      "inputs": {
+        "filingStatus": "marriedJointly",
+        "grossIncome": 400000,
+        "spouseWages": 250000,
+        "spouseFsaContributions": 3400
+      },
+      "expected": {
+        "payrollWages": 396600,
+        "socialSecurityTax": 20739
+      }
+    }
+  ],
+  "limitCases": [
+    {
+      "name": "2026 under 50",
+      "inputs": {},
+      "expected": {
+        "retirement": 24500,
+        "retirementPreTax": 24500,
+        "ira": 7500,
+        "hsa": 0,
+        "fsa": 3400,
+        "educator": 300
+      }
+    },
+    {
+      "name": "2026 50 to 54",
+      "inputs": {
+        "ageGroup": "50to54"
+      },
+      "expected": {
+        "retirement": 32500,
+        "ira": 8600
+      }
+    },
+    {
+      "name": "2026 60 to 63 gets the larger catch-up",
+      "inputs": {
+        "ageGroup": "60to63"
+      },
+      "expected": {
+        "retirement": 35750,
+        "ira": 8600
+      }
+    },
+    {
+      "name": "2026 64 is back to the regular catch-up",
+      "inputs": {
+        "ageGroup": "64"
+      },
+      "expected": {
+        "retirement": 32500,
+        "ira": 8600
+      }
+    },
+    {
+      "name": "2026 65 or older",
+      "inputs": {
+        "ageGroup": "65plus"
+      },
+      "expected": {
+        "retirement": 32500,
+        "ira": 8600
+      }
+    },
+    {
+      "name": "2025 60 to 63",
+      "inputs": {
+        "year": 2025,
+        "ageGroup": "60to63"
+      },
+      "expected": {
+        "retirement": 34750
+      }
+    },
+    {
+      "name": "2027 60 to 63",
+      "inputs": {
+        "year": 2027,
+        "ageGroup": "60to63"
+      },
+      "expected": {
+        "retirement": 37250,
+        "ira": 8600
+      }
+    },
+    {
+      "name": "2026 spouse 60 to 63",
+      "inputs": {
+        "filingStatus": "marriedJointly",
+        "spouseAgeGroup": "60to63"
+      },
+      "expected": {
+        "retirement": 24500,
+        "spouseRetirement": 35750,
+        "spouseIra": 8600
+      }
+    },
+    {
+      "name": "2026 high earner: only the base limit is pre-tax",
+      "inputs": {
+        "ageGroup": "50to54",
+        "isHighEarnerLastYear": true
+      },
+      "expected": {
+        "retirement": 32500,
+        "retirementPreTax": 24500
+      }
+    },
+    {
+      "name": "2026 spouse high earner",
+      "inputs": {
+        "filingStatus": "marriedJointly",
+        "spouseAgeGroup": "60to63",
+        "isSpouseHighEarnerLastYear": true
+      },
+      "expected": {
+        "spouseRetirement": 35750,
+        "spouseRetirementPreTax": 24500,
+        "retirementPreTax": 24500
+      }
+    },
+    {
+      "name": "2025 high earner: no Roth rule yet",
+      "inputs": {
+        "year": 2025,
+        "ageGroup": "50to54",
+        "isHighEarnerLastYear": true
+      },
+      "expected": {
+        "retirement": 31000,
+        "retirementPreTax": 31000
+      }
+    },
+    {
+      "name": "2026 HSA family, you 55+",
+      "inputs": {
+        "hsaCoverageType": "family",
+        "ageGroup": "55to59"
+      },
+      "expected": {
+        "hsa": 9750
+      }
+    },
+    {
+      "name": "2026 HSA family, joint, both 55+",
+      "inputs": {
+        "filingStatus": "marriedJointly",
+        "hsaCoverageType": "family",
+        "ageGroup": "55to59",
+        "spouseAgeGroup": "65plus"
+      },
+      "expected": {
+        "hsa": 10750
+      }
+    },
+    {
+      "name": "2026 HSA self-only: a spouse's catch-up doesn't apply",
+      "inputs": {
+        "filingStatus": "marriedJointly",
+        "hsaCoverageType": "selfOnly",
+        "ageGroup": "60to63",
+        "spouseAgeGroup": "55to59"
+      },
+      "expected": {
+        "hsa": 5400
+      }
+    },
+    {
+      "name": "2026 HSA family, separate return: only your own catch-up",
+      "inputs": {
+        "filingStatus": "marriedSeparately",
+        "hsaCoverageType": "family",
+        "ageGroup": "50to54",
+        "spouseAgeGroup": "55to59"
+      },
+      "expected": {
+        "hsa": 8750
+      }
+    },
+    {
+      "name": "2026 HSA 54 and under gets no catch-up",
+      "inputs": {
+        "hsaCoverageType": "selfOnly",
+        "ageGroup": "50to54"
+      },
+      "expected": {
+        "hsa": 4400
+      }
+    }
+  ],
+  "normalizeCases": [
+    {
+      "name": "an HSA amount stops counting once coverage is None",
+      "inputs": {
+        "hsaCoverageType": "none",
+        "hsaContributions": 4400
+      },
+      "expected": {
+        "hsaContributions": 0
+      }
+    },
+    {
+      "name": "switching to self-only coverage caps a family-sized HSA amount",
+      "inputs": {
+        "hsaCoverageType": "selfOnly",
+        "hsaContributions": 8750
+      },
+      "expected": {
+        "hsaContributions": 4400
+      }
+    },
+    {
+      "name": "the 55+ HSA catch-up raises the cap",
+      "inputs": {
+        "hsaCoverageType": "family",
+        "ageGroup": "55to59",
+        "hsaContributions": 10000
+      },
+      "expected": {
+        "hsaContributions": 9750
+      }
+    },
+    {
+      "name": "a lower age or an earlier year pulls the 401(k) and IRA back to the limit",
+      "inputs": {
+        "year": 2025,
+        "retirementContributions": 32500,
+        "iraContributions": 8600
+      },
+      "expected": {
+        "retirementContributions": 23500,
+        "iraContributions": 7000
+      }
+    },
+    {
+      "name": "60 to 63 keeps the larger catch-up",
+      "inputs": {
+        "ageGroup": "60to63",
+        "retirementContributions": 35750
+      },
+      "expected": {
+        "retirementContributions": 35750
+      }
+    },
+    {
+      "name": "spouse fields clear when not filing jointly",
+      "inputs": {
+        "grossIncome": 100000,
+        "spouseWages": 50000,
+        "spouseAgeGroup": "65plus",
+        "spouseRetirementContributions": 10000,
+        "spouseIraContributions": 7500,
+        "isSpouseNonDeductibleIRA": true,
+        "isSpouseHighEarnerLastYear": true,
+        "spouseFsaContributions": 3400,
+        "spouseEducatorExpenses": 300,
+        "isSpouseCoveredByEmployerPlan": true
+      },
+      "expected": {
+        "spouseWages": 0,
+        "spouseAgeGroup": "under50",
+        "spouseRetirementContributions": 0,
+        "spouseIraContributions": 0,
+        "isSpouseNonDeductibleIRA": false,
+        "isSpouseHighEarnerLastYear": false,
+        "spouseFsaContributions": 0,
+        "spouseEducatorExpenses": 0,
+        "isSpouseCoveredByEmployerPlan": false
+      }
+    },
+    {
+      "name": "a separate return keeps the spouse's plan coverage (it sets the IRA range)",
+      "inputs": {
+        "filingStatus": "marriedSeparately",
+        "isSpouseCoveredByEmployerPlan": true,
+        "spouseRetirementContributions": 10000
+      },
+      "expected": {
+        "isSpouseCoveredByEmployerPlan": true,
+        "spouseRetirementContributions": 0
+      }
+    },
+    {
+      "name": "a spouse 401(k) clears when the spouse isn't marked covered",
+      "inputs": {
+        "filingStatus": "marriedJointly",
+        "spouseRetirementContributions": 10000
+      },
+      "expected": {
+        "spouseRetirementContributions": 0
+      }
+    },
+    {
+      "name": "each spouse's FSA and educator expenses have their own limit",
+      "inputs": {
+        "filingStatus": "marriedJointly",
+        "fsaContributions": 5000,
+        "spouseFsaContributions": 5000,
+        "educatorExpenses": 500,
+        "spouseEducatorExpenses": 500
+      },
+      "expected": {
+        "fsaContributions": 3400,
+        "spouseFsaContributions": 3400,
+        "educatorExpenses": 300,
+        "spouseEducatorExpenses": 300
+      }
+    },
+    {
+      "name": "tips, overtime and the spouse's share can't exceed wages",
+      "inputs": {
+        "filingStatus": "marriedJointly",
+        "grossIncome": 30000,
+        "spouseWages": 40000,
+        "qualifiedTips": 25000,
+        "qualifiedOvertime": 10000
+      },
+      "expected": {
+        "spouseWages": 30000,
+        "qualifiedTips": 25000,
+        "qualifiedOvertime": 5000
+      }
+    },
+    {
+      "name": "the renter's credit switch clears with no state",
+      "inputs": {
+        "isRenter": true
+      },
+      "expected": {
+        "isRenter": false
       }
     }
   ],

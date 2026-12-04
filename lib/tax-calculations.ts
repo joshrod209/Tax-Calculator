@@ -8,6 +8,14 @@ import {
 } from './utils';
 import { calculateTraditionalIRADeductible, type IRADeductionInfo } from './ira-calculations';
 import { calculateStateTax, type StateCode, type StateTaxResult } from './state-tax';
+import {
+    ageFlags,
+    contributionLimits,
+    isCoveredByPlan,
+    isSpouseCoveredByPlan,
+    retirementSplit,
+    type AgeGroup
+} from './limits';
 
 export interface TaxInputs {
     year: TaxYear;
@@ -16,17 +24,24 @@ export interface TaxInputs {
     grossIncome: number;
     /** Joint returns: the part of grossIncome your spouse earns (each worker has their own Social Security wage base) */
     spouseWages: number;
-    isAge50Plus: boolean;
-    isAge65Plus: boolean;
-    isSpouseAge50Plus: boolean;
-    isSpouseAge65Plus: boolean;
+    /** Age on December 31 of the tax year */
+    ageGroup: AgeGroup;
+    /** Spouse's age on December 31; joint returns only */
+    spouseAgeGroup: AgeGroup;
     /** Qualifying children under 17 (Child Tax Credit) */
     numChildren: number;
     /** Other dependents (Credit for Other Dependents) */
     numOtherDependents: number;
+    /** 401(k)/403(b) deferrals, pre-tax unless a catch-up has to be Roth (see isHighEarnerLastYear) */
     retirementContributions: number;
     /** Spouse's 401(k)/403(b); joint returns only */
     spouseRetirementContributions: number;
+    /**
+     * Pay from this employer last year was over the Roth catch-up threshold ($150,000 for
+     * 2026), so any 401(k) catch-up has to go in as Roth and doesn't lower taxable income
+     */
+    isHighEarnerLastYear: boolean;
+    isSpouseHighEarnerLastYear: boolean;
     iraContributions: number;
     spouseIraContributions: number;
     /** User marked their Traditional IRA contribution as non-deductible (e.g. backdoor Roth) */
@@ -35,9 +50,15 @@ export interface TaxInputs {
     hsaCoverageType: 'none' | 'selfOnly' | 'family';
     hsaContributions: number;
     healthInsurancePremiums: number;
+    /** Health FSA through your employer */
     fsaContributions: number;
+    /** Spouse's health FSA through their own employer (each has their own limit); joint returns only */
+    spouseFsaContributions: number;
     studentLoanInterest: number;
     educatorExpenses: number;
+    /** Spouse's own educator expenses ($300 limit each); joint returns only */
+    spouseEducatorExpenses: number;
+    /** The workplace plan switch. Making 401(k) deferrals counts as coverage either way (see isCoveredByPlan). */
     isCoveredByEmployerPlan: boolean;
     isSpouseCoveredByEmployerPlan: boolean;
     /** Tips from a tipped occupation, already included in grossIncome */
@@ -103,8 +124,10 @@ export interface TaxCalculationResult extends Omit<TaxCore, 'bracket'> {
     fsaContributions: number;
     studentLoanInterest: number;
     educatorExpenses: number;
-    /** Above-the-line deductions actually allowed (deductible IRA amounts, phased student loan interest) */
+    /** Above-the-line deductions actually allowed (pre-tax 401(k), deductible IRA amounts, phased student loan interest) */
     totalDeductions: number;
+    /** 401(k) catch-up that has to go in as Roth: in totalContributions, not in totalDeductions */
+    rothCatchUpContributions: number;
     /** Cash set aside from pay: retirement, IRA, HSA, premiums, FSA */
     totalContributions: number;
     /** Income tax rate after all credits, as % of gross income */
@@ -151,9 +174,11 @@ export interface PayrollTax {
 export function calculatePayrollTax(inputs: TaxInputs): PayrollTax {
     const p = getTaxYearData(inputs.year).payroll;
     const isJoint = inputs.filingStatus === 'marriedJointly';
-    const exempt = inputs.hsaContributions + inputs.healthInsurancePremiums + inputs.fsaContributions;
+    const spouseFsa = isJoint ? inputs.spouseFsaContributions : 0;
+    const exempt = inputs.hsaContributions + inputs.healthInsurancePremiums + inputs.fsaContributions + spouseFsa;
     const payrollWages = Math.max(0, inputs.grossIncome - exempt);
-    const spouseWages = isJoint ? Math.min(Math.max(0, inputs.spouseWages), payrollWages) : 0;
+    // The spouse's own FSA comes out of the spouse's pay
+    const spouseWages = isJoint ? Math.min(Math.max(0, inputs.spouseWages - spouseFsa), payrollWages) : 0;
     const yourWages = payrollWages - spouseWages;
 
     const socialSecurityTax =
@@ -165,12 +190,19 @@ export function calculatePayrollTax(inputs: TaxInputs): PayrollTax {
     return { payrollWages, socialSecurityTax, medicareTax, payrollTax: socialSecurityTax + medicareTax };
 }
 
-const isCatchUpEligible = (inputs: TaxInputs) => inputs.isAge50Plus || inputs.isAge65Plus;
-const isSpouseCatchUpEligible = (inputs: TaxInputs) => inputs.isSpouseAge50Plus || inputs.isSpouseAge65Plus;
+/** Health FSA on the return: yours, plus your spouse's on a joint return */
+function totalFsa(inputs: TaxInputs): number {
+    return inputs.fsaContributions + (inputs.filingStatus === 'marriedJointly' ? inputs.spouseFsaContributions : 0);
+}
+
+/** Educator expenses on the return: yours, plus your spouse's on a joint return */
+function totalEducatorExpenses(inputs: TaxInputs): number {
+    return inputs.educatorExpenses + (inputs.filingStatus === 'marriedJointly' ? inputs.spouseEducatorExpenses : 0);
+}
 
 /** Taxable compensation for IRA purposes: gross wages less pre-tax payroll deductions */
 export function iraCompensation(inputs: TaxInputs, magi: number): number {
-    return Math.max(0, magi + inputs.educatorExpenses);
+    return Math.max(0, magi + totalEducatorExpenses(inputs));
 }
 
 /** Linear phase-out: 1 below start, 0 at or above end */
@@ -187,16 +219,20 @@ function computeTax(inputs: TaxInputs): TaxCore {
     const { filingStatus, year } = inputs;
     const yearData = getTaxYearData(year);
     const isJoint = filingStatus === 'marriedJointly';
-    const spouseRetirement = isJoint ? inputs.spouseRetirementContributions : 0;
+    const you = ageFlags(inputs.ageGroup);
+    const spouse = ageFlags(inputs.spouseAgeGroup);
+    // Catch-ups that have to be Roth don't lower taxable income
+    const retirement = retirementSplit(inputs);
+    const educatorExpenses = totalEducatorExpenses(inputs);
 
     // MAGI for IRA deductibility / Roth: before IRA and student loan deductions
     const magi = calculateMAGI(
         inputs.grossIncome,
-        inputs.retirementContributions + spouseRetirement,
+        retirement.preTax + retirement.spousePreTax,
         inputs.hsaContributions,
         inputs.healthInsurancePremiums,
-        inputs.fsaContributions,
-        inputs.educatorExpenses
+        totalFsa(inputs),
+        educatorExpenses
     );
 
     // IRA contributions are limited to taxable compensation (wages after pre-tax
@@ -205,14 +241,17 @@ function computeTax(inputs: TaxInputs): TaxCore {
     const yourIraBasis = Math.min(inputs.iraContributions, compensation);
     const spouseIraBasis = Math.min(inputs.spouseIraContributions, Math.max(0, compensation - inputs.iraContributions));
 
+    // 401(k) deferrals count as workplace plan coverage even with the switch off
+    const youCovered = isCoveredByPlan(inputs);
+    const spouseCovered = isSpouseCoveredByPlan(inputs);
     const iraDeductionInfo = calculateTraditionalIRADeductible(
         magi,
         filingStatus,
-        inputs.isCoveredByEmployerPlan,
-        inputs.isSpouseCoveredByEmployerPlan,
+        youCovered,
+        spouseCovered,
         yourIraBasis,
         year,
-        isCatchUpEligible(inputs)
+        you.isAge50Plus
     );
 
     let spouseIraDeductionInfo: IRADeductionInfo | null = null;
@@ -220,11 +259,11 @@ function computeTax(inputs: TaxInputs): TaxCore {
         spouseIraDeductionInfo = calculateTraditionalIRADeductible(
             magi,
             filingStatus,
-            inputs.isSpouseCoveredByEmployerPlan,
-            inputs.isCoveredByEmployerPlan,
+            spouseCovered,
+            youCovered,
             spouseIraBasis,
             year,
-            isSpouseCatchUpEligible(inputs)
+            spouse.isAge50Plus
         );
     }
     // A contribution the user marked non-deductible is never deducted, whatever the limits allow
@@ -246,16 +285,16 @@ function computeTax(inputs: TaxInputs): TaxCore {
 
     const standardDeduction = calculateStandardDeduction(
         filingStatus,
-        inputs.isAge65Plus,
+        you.isAge65Plus,
         year,
-        inputs.isSpouseAge65Plus
+        spouse.isAge65Plus
     );
 
     // Senior deduction: $6,000 per qualifying person, each reduced by 6% of MAGI
     // over the threshold. Married couples must file jointly to claim it.
     let seniorDeduction = 0;
     if (filingStatus !== 'marriedSeparately') {
-        const qualifying = (inputs.isAge65Plus ? 1 : 0) + (isJoint && inputs.isSpouseAge65Plus ? 1 : 0);
+        const qualifying = (you.isAge65Plus ? 1 : 0) + (isJoint && spouse.isAge65Plus ? 1 : 0);
         const senior = yearData.seniorDeduction;
         const threshold = isJoint ? senior.joint : senior.other;
         const perPerson = Math.max(0, senior.amount - senior.phaseOutRate * Math.max(0, agi - threshold));
@@ -303,7 +342,7 @@ function computeTax(inputs: TaxInputs): TaxCore {
     // 401(k) and cafeteria-plan deductions). The 3+ children alternative needs the
     // Earned Income Credit, which isn't modeled, so only the 15% method is used.
     const refundable = yearData.refundableChildCredit;
-    const earnedIncome = magi + inputs.educatorExpenses;
+    const earnedIncome = magi + educatorExpenses;
     const refundableChildCredit = Math.max(0, Math.min(
         allowedCredit - dependentCredit,
         Math.max(0, inputs.numChildren) * refundable.maxPerChild,
@@ -381,22 +420,23 @@ export function estimateTaxSavings(
  */
 export function calculateTax(inputs: TaxInputs): TaxCalculationResult {
     const { filingStatus, year } = inputs;
-    const yearData = getTaxYearData(year);
     const isJoint = filingStatus === 'marriedJointly';
     const { bracket, ...core } = computeTax(inputs);
 
     const spouseIraContributions = isJoint ? inputs.spouseIraContributions : 0;
     const spouseRetirementContributions = isJoint ? inputs.spouseRetirementContributions : 0;
+    const retirement = retirementSplit(inputs);
+    const fsa = totalFsa(inputs);
 
     const totalDeductions =
-        inputs.retirementContributions +
-        spouseRetirementContributions +
+        retirement.preTax +
+        retirement.spousePreTax +
         core.iraDeduction +
         inputs.hsaContributions +
         inputs.healthInsurancePremiums +
-        inputs.fsaContributions +
+        fsa +
         core.studentLoanDeduction +
-        inputs.educatorExpenses;
+        totalEducatorExpenses(inputs);
 
     const totalContributions =
         inputs.retirementContributions +
@@ -405,12 +445,12 @@ export function calculateTax(inputs: TaxInputs): TaxCalculationResult {
         spouseIraContributions +
         inputs.hsaContributions +
         inputs.healthInsurancePremiums +
-        inputs.fsaContributions;
+        fsa;
 
-    const catchUp = isCatchUpEligible(inputs);
-    const retirementLimit = catchUp ? yearData.retirementLimit.max : yearData.retirementLimit.standard;
-    const iraLimit = catchUp ? yearData.iraLimit.max : yearData.iraLimit.standard;
-    const spouseIraLimit = isSpouseCatchUpEligible(inputs) ? yearData.iraLimit.max : yearData.iraLimit.standard;
+    const limits = contributionLimits(inputs);
+    const retirementLimit = limits.retirement;
+    const iraLimit = limits.ira;
+    const spouseIraLimit = limits.spouseIra;
 
     const payroll = calculatePayrollTax(inputs);
     const stateTax = calculateStateTax(inputs, core.agi, payroll.payrollWages);
@@ -434,6 +474,7 @@ export function calculateTax(inputs: TaxInputs): TaxCalculationResult {
         studentLoanInterest: inputs.studentLoanInterest,
         educatorExpenses: inputs.educatorExpenses,
         totalDeductions,
+        rothCatchUpContributions: retirement.roth,
         totalContributions,
         effectiveRate: inputs.grossIncome > 0 ? (core.netIncomeTax / inputs.grossIncome) * 100 : 0,
         ...payroll,
