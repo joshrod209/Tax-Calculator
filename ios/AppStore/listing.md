@@ -1,0 +1,96 @@
+# Tax Forecaster: App Store listing
+
+Copy each block into App Store Connect as is. The numbers in brackets are Apple's character limits.
+
+## App Information
+
+### Name [30]
+```text
+Tax Forecaster
+```
+
+### Subtitle [30]
+```text
+Estimate tax and take-home pay
+```
+
+- **Primary category:** Finance
+- **Secondary category:** none
+- **Content rights:** No, it doesn't contain, show or access third-party content.
+- **Age rating:** answer None or No to every question. That gives 4+.
+
+## Pricing and Availability
+
+- **Price:** Free
+- **Availability:** United States only. The app covers US federal and California tax, and staying out of EU storefronts also means you don't need to file a trader status for the EU.
+
+## App Privacy
+
+- **Data collection:** "No, we do not collect data from this app." The App Store label will read "Data Not Collected".
+- **Privacy Policy URL:** https://joshrod209.github.io/Tax-Calculator/privacy.html
+
+## Version 1.0
+
+### Promotional text [170]
+```text
+Updated for the 2025 tax law: the new tips and overtime deductions, the $6,000 senior deduction and the car loan interest deduction. Plan for 2025, 2026 and 2027.
+```
+
+### Description [4000]
+```text
+Tax Forecaster shows what you'll owe and what you'll take home, before you file.
+
+Enter your wages, filing status and a few deductions, and the estimate updates as you go: federal income tax, Social Security and Medicare, plus California income tax and SDI if you choose California.
+
+SEE WHERE YOUR PAY GOES
+• Take-home pay after taxes and what you set aside for retirement and health accounts
+• Your federal tax bracket, how far you are from the next one, and the tax in each bracket
+• California tax with its own bracket breakdown, exemption credits and the renter's credit
+• Your federal effective tax rate
+
+SAVE ON TAXES
+• How much of a Traditional IRA you can deduct at your income, how much can go in a Roth IRA, and how to split between them
+• 401(k) and 403(b) limits for your age, including the larger catch-up at 60 to 63 and the Roth catch-up rule for higher earners
+• Ways to lower your tax, with the savings for each
+
+UPDATED FOR THE 2025 TAX LAW
+• The new deductions for tips and overtime pay
+• The $6,000 senior deduction at 65 and older
+• The car loan interest deduction
+• Cash gifts to charity for people who take the standard deduction, starting in 2026
+• The $2,200 child tax credit
+
+FITS YOUR SITUATION
+• Tax years 2025, 2026 and 2027
+• Single, married filing jointly, married filing separately and head of household
+• Pensions, IRA withdrawals and Social Security benefits
+• HSA, FSA, health insurance premiums, student loan interest and educator expenses
+
+PRIVATE BY DESIGN
+No account, no ads and no tracking. Everything you enter stays on your iPhone, and the app works offline.
+
+Tax Forecaster gives estimates from published IRS and California FTB figures. It doesn't count itemized deductions, child care credits, the Earned Income Credit, or investment and self-employment income. It isn't tax advice, so check with a tax professional before acting on the results.
+```
+
+### Keywords [100]
+```text
+calculator,income,salary,paycheck,federal,california,IRA,Roth,401k,bracket,deduction,retirement,HSA
+```
+
+- **Support URL:** https://joshrod209.github.io/Tax-Calculator/
+- **Marketing URL:** leave blank, or use the support URL
+- **Copyright:** 2026 followed by your name as the seller
+- **Screenshots:** iPhone 6.9" Display, the five files in `Screenshots/iPhone 6.9`, in numbered order. App Store Connect scales them for smaller iPhones.
+- **Build:** 1.0 (1). Pick 1.0 (2) instead once it's built with the iOS 27 SDK.
+
+## App Review Information
+
+- **Sign-in required:** No
+- **Contact:** your name, phone and email. Only Apple sees these.
+
+### Notes
+```text
+No sign-in or account. On the Calculator tab, choose a filing status and enter wages; the Results tab updates right away. Everything is calculated on the device and the app makes no network connections. Figures come from IRS and California FTB publications for tax years 2025 to 2027.
+```
+
+Encryption is already answered in the app (it uses none that needs reporting), so App Store Connect won't ask about export compliance.
