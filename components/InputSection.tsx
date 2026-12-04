@@ -1,21 +1,33 @@
 'use client'
 
 import { useState, useMemo } from 'react'
-import { Wallet, TrendingDown, GraduationCap, BookOpen, Heart, GraduationCap as GradCap } from 'lucide-react'
-import { ChevronDown } from 'lucide-react'
 import { useTaxCalculator } from '@/hooks/useTaxCalculator'
-import { getTaxYearData, calculateMAGI, formatMoney } from '@/lib/utils'
+import { getTaxYearData, calculateMAGI, formatMoney, bracketPosition } from '@/lib/utils'
 import { calculateTraditionalIRADeductible, checkRothIRAEligibility } from '@/lib/ira-calculations'
 import IRAWarningModal from './IRAWarningModal'
-import CollapsibleSection from './CollapsibleSection'
-import HelpTooltip from './HelpTooltip'
+import { STATES, isCaliforniaProvisional, type StateCode } from '@/lib/state-tax'
+import { Group, MoneyRow, SwitchRow, StepperRow, SelectRow, DisclosureRow, Segmented, type SliderStop } from './ui'
 
 interface InputSectionProps {
   calculator: ReturnType<typeof useTaxCalculator>
 }
 
 export default function InputSection({ calculator }: InputSectionProps) {
-  const { inputs, updateInput, availableYears } = calculator
+  const { inputs, updateInput, availableYears, results } = calculator
+
+  /**
+   * Slider stop at the contribution that drops taxable income to the top of the next
+   * lower bracket. Pre-tax money lowers taxable income dollar for dollar, so the
+   * taxable income with nothing contributed here is today's plus this contribution.
+   */
+  const bracketStop = (current: number, max: number, eligible = true): SliderStop[] => {
+    if (!eligible || !results || !inputs.filingStatus || results.taxableIncome <= 0) return []
+    const withoutIt = results.taxableIncome + current
+    const pos = bracketPosition(withoutIt, inputs.filingStatus, inputs.year)
+    if (pos.previousRatePercent === null) return []
+    const amount = Math.ceil(withoutIt - pos.lower)
+    return amount > 0 && amount < max ? [{ value: amount, label: `${pos.previousRatePercent}% bracket` }] : []
+  }
   const yearData = getTaxYearData(inputs.year)
   const isEligibleForCatchUp = inputs.isAge50Plus || inputs.isAge65Plus
   const isSpouseEligibleForCatchUp = inputs.isSpouseAge50Plus || inputs.isSpouseAge65Plus
@@ -31,24 +43,23 @@ export default function InputSection({ calculator }: InputSectionProps) {
 
   // Calculate current MAGI for eligibility checks
   const currentMAGI = useMemo(() => {
+    const spouseRetirement = inputs.filingStatus === 'marriedJointly' ? inputs.spouseRetirementContributions : 0
     return calculateMAGI(
       inputs.grossIncome,
-      inputs.retirementContributions,
-      inputs.spouseRetirementContributions,
+      inputs.retirementContributions + spouseRetirement,
       inputs.hsaContributions,
       inputs.healthInsurancePremiums,
       inputs.fsaContributions,
-      inputs.studentLoanInterest,
       inputs.educatorExpenses
     )
   }, [
     inputs.grossIncome,
+    inputs.filingStatus,
     inputs.retirementContributions,
     inputs.spouseRetirementContributions,
     inputs.hsaContributions,
     inputs.healthInsurancePremiums,
     inputs.fsaContributions,
-    inputs.studentLoanInterest,
     inputs.educatorExpenses
   ])
 
@@ -182,537 +193,301 @@ export default function InputSection({ calculator }: InputSectionProps) {
     setShowSpouseIRAWarning(false)
   }
 
+  const [showOtherDeductions, setShowOtherDeductions] = useState(
+    inputs.hsaCoverageType !== 'none' || inputs.fsaContributions > 0 || inputs.healthInsurancePremiums > 0 || inputs.studentLoanInterest > 0 || inputs.educatorExpenses > 0
+  )
+  const isMarried = inputs.filingStatus === 'marriedJointly' || inputs.filingStatus === 'marriedSeparately'
+  const isJoint = inputs.filingStatus === 'marriedJointly'
+  const hsaLimit = inputs.hsaCoverageType === 'selfOnly' ? yearData.hsaLimit.selfOnly : yearData.hsaLimit.family
+  const otherDeductionsTotal = (inputs.hsaCoverageType !== 'none' ? inputs.hsaContributions : 0) + inputs.fsaContributions + inputs.healthInsurancePremiums + inputs.studentLoanInterest + inputs.educatorExpenses
+  const studentLoanPhaseOut = (isJoint ? yearData.studentLoanPhaseOut.joint : yearData.studentLoanPhaseOut.other).phaseOutStart
+  const [showSchedule1A, setShowSchedule1A] = useState(
+    inputs.qualifiedTips > 0 || inputs.qualifiedOvertime > 0 || inputs.carLoanInterest > 0 || inputs.charitableDonations > 0
+  )
+  const schedule1ATotal = inputs.qualifiedTips + inputs.qualifiedOvertime + inputs.carLoanInterest + inputs.charitableDonations
+  const isMFS = inputs.filingStatus === 'marriedSeparately'
+  const overtimeMax = isJoint ? yearData.overtimeDeduction.maxJoint : yearData.overtimeDeduction.maxOther
+  const charityMax = isJoint ? yearData.charitableDeduction.joint : yearData.charitableDeduction.other
+
   return (
-    <div className="space-y-6">
-      {/* Income & Status Section */}
-      <section className="bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
-        <div className="flex items-center gap-2 mb-4 text-slate-400 uppercase text-xs font-bold tracking-wider">
-          <Wallet className="w-4 h-4" /> Income & Status
-        </div>
-        
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <div>
-            <label className="block text-sm font-semibold text-slate-600 mb-2 ml-1">Tax Year</label>
-            <div className="relative">
-              <select 
-                value={inputs.year}
-                onChange={(e) => updateInput('year', parseInt(e.target.value) as any)}
-                className="w-full appearance-none bg-slate-50 border border-slate-200 text-slate-900 text-lg font-medium rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
-              >
-                {availableYears.map(year => (
-                  <option key={year} value={year}>{year}</option>
-                ))}
-              </select>
-              <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5 pointer-events-none" />
-            </div>
-          </div>
+    <div className="space-y-8">
+      <Segmented
+        ariaLabel="Tax year"
+        options={availableYears.map(y => ({ value: y, label: String(y) }))}
+        value={inputs.year}
+        onChange={y => updateInput('year', y as any)}
+      />
 
-          <div>
-            <label className="block text-sm font-semibold text-slate-600 mb-2 ml-1">Filing Status</label>
-            <div className="relative">
-              <select 
-                value={inputs.filingStatus}
-                onChange={(e) => updateInput('filingStatus', e.target.value as any)}
-                aria-label="Filing Status"
-                aria-required="true"
-                className="w-full appearance-none bg-slate-50 border border-slate-200 text-slate-900 text-lg font-medium rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
-              >
-                <option value="">Select filing status</option>
-                <option value="single">Single</option>
-                <option value="headOfHousehold">Head of Household</option>
-                <option value="marriedJointly">Married Filing Jointly</option>
-                <option value="marriedSeparately">Married Filing Separately</option>
-              </select>
-              <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5 pointer-events-none" />
-            </div>
-          </div>
+      <Group title="Income">
+        <SelectRow
+          label="Filing status"
+          placeholder="Choose"
+          value={inputs.filingStatus}
+          onChange={v => updateInput('filingStatus', v as any)}
+          options={[
+            { value: 'single', label: 'Single' },
+            { value: 'headOfHousehold', label: 'Head of household' },
+            { value: 'marriedJointly', label: 'Married, filing jointly' },
+            { value: 'marriedSeparately', label: 'Married, filing separately' },
+          ]}
+        />
+        <MoneyRow
+          label="Gross income"
+          detail="Per year, before any deductions"
+          help="Your total annual income before any deductions. This is the starting point for the estimate."
+          value={inputs.grossIncome}
+          onChange={v => updateInput('grossIncome', v)}
+        />
+        {isJoint && (
+          <MoneyRow
+            label="Spouse's share"
+            detail="Only affects Social Security tax"
+            help="How much of the income above your spouse earns. Social Security tax stops at a yearly wage cap for each worker, so two earners can pay more of it than one earner with the same total. Leave at $0 if one of you earns it all."
+            value={inputs.spouseWages}
+            max={inputs.grossIncome}
+            capMessage="Capped at your gross income"
+            onChange={v => updateInput('spouseWages', Math.min(v, inputs.grossIncome))}
+          />
+        )}
+      </Group>
 
-          <div className="col-span-1 md:col-span-2">
-            <div className="flex items-center gap-2 mb-2 ml-1">
-              <label className="block text-sm font-semibold text-slate-600">Gross Annual Income</label>
-              <HelpTooltip content="Your total annual income before any deductions. This is your starting point for tax calculations." />
-            </div>
-            <div className="relative">
-              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-medium">$</span>
-              <input 
-                type="number" 
-                value={inputs.grossIncome || ''}
-                onChange={(e) => updateInput('grossIncome', parseFloat(e.target.value) || 0)}
-                placeholder="0" 
-                min="0"
-                aria-label="Gross Annual Income"
-                aria-required="true"
-                className="w-full bg-slate-50 border border-slate-200 text-slate-900 text-xl font-bold rounded-xl pl-8 pr-4 py-4 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
-              />
-            </div>
-          </div>
+      <Group
+        title="State"
+        footer={inputs.state === 'CA' && isCaliforniaProvisional(inputs.year)
+          ? `California hasn't published ${inputs.year} brackets yet, so this uses the latest published ones.`
+          : undefined}
+      >
+        <SelectRow
+          label="State"
+          value={inputs.state}
+          onChange={v => {
+            updateInput('state', v as StateCode)
+            if (v === 'none') updateInput('isRenter', false)
+          }}
+          options={STATES.map(s => ({ value: s.code, label: s.code === 'none' ? 'None or not listed' : s.name }))}
+        />
+        {inputs.state === 'CA' && (
+          <SwitchRow label="I rent my home" detail="California renter's credit" checked={inputs.isRenter} onChange={v => updateInput('isRenter', v)} />
+        )}
+      </Group>
 
-          <div className="col-span-1 md:col-span-2">
-            <label className="flex items-center gap-3 cursor-pointer p-3 rounded-xl hover:bg-slate-50 transition-colors">
-              <input 
-                type="checkbox" 
-                checked={inputs.isAge50Plus}
-                onChange={(e) => updateInput('isAge50Plus', e.target.checked)}
-                className="w-5 h-5 text-indigo-600 border-slate-300 rounded focus:ring-indigo-500"
-              />
-              <span className="text-sm font-semibold text-slate-600">Age 50 or older (catch-up contributions eligible)</span>
-            </label>
-            <p className="text-xs text-slate-500 mt-1 ml-1">Enables higher 401(k) and IRA contribution limits</p>
-          </div>
+      <Group
+        title="About you"
+        footer={
+          inputs.filingStatus !== 'marriedSeparately'
+            ? <>65 or older adds an extra standard deduction and the {formatMoney(yearData.seniorDeduction.amount)} senior deduction, which phases out above {formatMoney(isJoint ? yearData.seniorDeduction.joint : yearData.seniorDeduction.other)} of income.</>
+            : <>65 or older adds an extra standard deduction.</>
+        }
+      >
+        <SwitchRow label="Age 50 or older" detail="Raises your 401(k) and IRA limits" checked={inputs.isAge50Plus} onChange={v => updateInput('isAge50Plus', v)} />
+        <SwitchRow label="Age 65 or older" checked={inputs.isAge65Plus} onChange={v => updateInput('isAge65Plus', v)} />
+      </Group>
 
-          <div className="col-span-1 md:col-span-2">
-            <label className="flex items-center gap-3 cursor-pointer p-3 rounded-xl hover:bg-slate-50 transition-colors">
-              <input 
-                type="checkbox" 
-                checked={inputs.isAge65Plus}
-                onChange={(e) => updateInput('isAge65Plus', e.target.checked)}
-                className="w-5 h-5 text-indigo-600 border-slate-300 rounded focus:ring-indigo-500"
-              />
-              <span className="text-sm font-semibold text-slate-600">Age 65 or older</span>
-            </label>
-            <p className="text-xs text-slate-500 mt-1 ml-1">Additional standard deduction</p>
-          </div>
+      {isMarried && (
+        <Group title="Spouse">
+          <SwitchRow label="Spouse is 50 or older" detail="Raises your spouse's 401(k) and IRA limits" checked={inputs.isSpouseAge50Plus} onChange={v => updateInput('isSpouseAge50Plus', v)} />
+          <SwitchRow label="Spouse is 65 or older" detail="Extra standard deduction for your spouse" checked={inputs.isSpouseAge65Plus} onChange={v => updateInput('isSpouseAge65Plus', v)} />
+        </Group>
+      )}
 
-          {/* Spouse Age Checkboxes - Show for any filing status that includes a spouse */}
-          {(inputs.filingStatus === 'marriedJointly' || inputs.filingStatus === 'marriedSeparately') && (
-            <>
-              <div className="col-span-1 md:col-span-2 border-t border-slate-200 pt-4">
-                <p className="text-xs font-semibold text-slate-500 mb-3 uppercase tracking-wider">Spouse Information</p>
-              </div>
-              <div className="col-span-1 md:col-span-2">
-                <label className="flex items-center gap-3 cursor-pointer p-3 rounded-xl hover:bg-slate-50 transition-colors">
-                  <input 
-                    type="checkbox" 
-                    checked={inputs.isSpouseAge50Plus}
-                    onChange={(e) => updateInput('isSpouseAge50Plus', e.target.checked)}
-                    className="w-5 h-5 text-indigo-600 border-slate-300 rounded focus:ring-indigo-500"
-                  />
-                  <span className="text-sm font-semibold text-slate-600">Spouse age 50 or older (catch-up contributions eligible)</span>
-                </label>
-                <p className="text-xs text-slate-500 mt-1 ml-1">Enables higher 401(k) and IRA contribution limits for spouse</p>
-              </div>
+      <Group title="Dependents">
+        <StepperRow
+          label="Children under 17"
+          detail={`${formatMoney(yearData.childTaxCredit)} credit each`}
+          value={inputs.numChildren}
+          onChange={v => updateInput('numChildren', v)}
+        />
+        <StepperRow
+          label="Other dependents"
+          detail={`${formatMoney(yearData.otherDependentCredit)} credit each, e.g. older children or relatives`}
+          value={inputs.numOtherDependents}
+          onChange={v => updateInput('numOtherDependents', v)}
+        />
+      </Group>
 
-              <div className="col-span-1 md:col-span-2">
-                <label className="flex items-center gap-3 cursor-pointer p-3 rounded-xl hover:bg-slate-50 transition-colors">
-                  <input 
-                    type="checkbox" 
-                    checked={inputs.isSpouseAge65Plus}
-                    onChange={(e) => updateInput('isSpouseAge65Plus', e.target.checked)}
-                    className="w-5 h-5 text-indigo-600 border-slate-300 rounded focus:ring-indigo-500"
-                  />
-                  <span className="text-sm font-semibold text-slate-600">Spouse age 65 or older</span>
-                </label>
-                <p className="text-xs text-slate-500 mt-1 ml-1">Additional standard deduction for spouse</p>
-              </div>
-            </>
-          )}
+      <Group
+        title="Retirement"
+        footer={<>{inputs.year} limits: 401(k) {formatMoney(yearData.retirementLimit.standard)}, or {formatMoney(yearData.retirementLimit.max)} at 50+. IRA {formatMoney(yearData.iraLimit.standard)}, or {formatMoney(yearData.iraLimit.max)} at 50+. Workplace plan coverage decides whether a Traditional IRA is deductible.</>}
+      >
+        <SwitchRow label="Covered by a workplace plan" checked={inputs.isCoveredByEmployerPlan} onChange={v => updateInput('isCoveredByEmployerPlan', v)} />
+        {isJoint && (
+          <SwitchRow label="Spouse covered by a workplace plan" checked={inputs.isSpouseCoveredByEmployerPlan} onChange={v => updateInput('isSpouseCoveredByEmployerPlan', v)} />
+        )}
+        <MoneyRow
+          label="401(k) / 403(b)"
+          detail={`Up to ${formatMoney(retirementLimit)}`}
+          help="Pre-tax contributions to a workplace retirement plan. They lower your taxable income dollar for dollar."
+          value={inputs.retirementContributions}
+          max={retirementLimit}
+          slider={{ step: 100, stops: bracketStop(inputs.retirementContributions, retirementLimit) }}
+          onChange={v => updateInput('retirementContributions', Math.min(v, retirementLimit))}
+        />
+        {isJoint && inputs.isSpouseCoveredByEmployerPlan && (
+          <MoneyRow
+            label="Spouse 401(k)"
+            detail={`Up to ${formatMoney(spouseRetirementLimit)}`}
+            help="Each spouse has their own contribution limit."
+            value={inputs.spouseRetirementContributions}
+            max={spouseRetirementLimit}
+            slider={{ step: 100, stops: bracketStop(inputs.spouseRetirementContributions, spouseRetirementLimit) }}
+            onChange={v => updateInput('spouseRetirementContributions', Math.min(v, spouseRetirementLimit))}
+          />
+        )}
+        <MoneyRow
+          label="Traditional IRA"
+          detail={`Up to ${formatMoney(iraLimit)}`}
+          help="Whether this is deductible depends on your income (MAGI) and on workplace plan coverage."
+          value={inputs.iraContributions}
+          max={iraLimit}
+          slider={{ step: 50, stops: bracketStop(inputs.iraContributions, iraLimit, !inputs.isNonDeductibleIRA && !!results?.iraDeductionInfo.isFullyDeductible) }}
+          onFocus={handlePrimaryIRAFocus}
+          onChange={v => updateInput('iraContributions', Math.min(v, iraLimit))}
+        />
+        {inputs.iraContributions > 0 && (
+          <SwitchRow label="Non-deductible" detail="For a backdoor Roth" checked={inputs.isNonDeductibleIRA} onChange={v => updateInput('isNonDeductibleIRA', v)} />
+        )}
+        {isJoint && (
+          <MoneyRow
+            label="Spouse IRA"
+            detail={`Up to ${formatMoney(spouseIraLimit)}`}
+            help="Each spouse has their own limit and deduction eligibility."
+            value={inputs.spouseIraContributions}
+            max={spouseIraLimit}
+            slider={{ step: 50, stops: bracketStop(inputs.spouseIraContributions, spouseIraLimit, !inputs.isSpouseNonDeductibleIRA && !!results?.spouseIraDeductionInfo?.isFullyDeductible) }}
+            onFocus={handleSpouseIRAFocus}
+            onChange={v => updateInput('spouseIraContributions', Math.min(v, spouseIraLimit))}
+          />
+        )}
+        {isJoint && inputs.spouseIraContributions > 0 && (
+          <SwitchRow label="Spouse IRA non-deductible" detail="For a backdoor Roth" checked={inputs.isSpouseNonDeductibleIRA} onChange={v => updateInput('isSpouseNonDeductibleIRA', v)} />
+        )}
+      </Group>
 
-          <div className="col-span-1 md:col-span-2">
-            <label className="block text-sm font-semibold text-slate-600 mb-2 ml-1">Number of Dependents</label>
-            <input 
-              type="number" 
-              value={inputs.numDependents || ''}
-              onChange={(e) => updateInput('numDependents', parseInt(e.target.value) || 0)}
-              placeholder="0" 
-              min="0"
-              className="w-full bg-slate-50 border border-slate-200 text-slate-900 font-medium rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
+      <Group
+        title="Other deductions"
+        footer={showOtherDeductions ? (
+          inputs.filingStatus === 'marriedSeparately'
+            ? 'Student loan interest is not deductible when married filing separately.'
+            : `Student loan interest phases out above ${formatMoney(studentLoanPhaseOut)} of income.`
+        ) : undefined}
+      >
+        <DisclosureRow
+          label="HSA, FSA and more"
+          detail={!showOtherDeductions && otherDeductionsTotal > 0 ? formatMoney(otherDeductionsTotal) : undefined}
+          open={showOtherDeductions}
+          onToggle={() => setShowOtherDeductions(v => !v)}
+        />
+        {showOtherDeductions && (
+          <>
+            <SelectRow
+              label="HSA coverage"
+              value={inputs.hsaCoverageType}
+              onChange={v => updateInput('hsaCoverageType', v as any)}
+              options={[
+                { value: 'none', label: 'None' },
+                { value: 'selfOnly', label: 'Self-only' },
+                { value: 'family', label: 'Family' },
+              ]}
             />
-            <p className="text-xs text-slate-500 mt-1 ml-1">Each dependent reduces tax by $2,000 (2025)</p>
-          </div>
-        </div>
-      </section>
-
-      {/* Pre-Tax Contributions Section */}
-      <section className="bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
-        <div className="flex items-center gap-2 mb-6 text-slate-400 uppercase text-xs font-bold tracking-wider">
-          <TrendingDown className="w-4 h-4" /> Pre-Tax Contributions
-        </div>
-
-        <div className="space-y-6">
-          {/* Employer Plan Coverage - Important context for IRA eligibility */}
-          <div className="bg-slate-50 rounded-xl p-4 border border-slate-200">
-            <p className="text-xs font-semibold text-slate-700 mb-3">Employer Retirement Plan Coverage</p>
-            <p className="text-xs text-slate-500 mb-3">This affects Traditional IRA deduction eligibility</p>
-            <div className="space-y-2">
-              <label className="flex items-center gap-3 cursor-pointer p-2 rounded-lg hover:bg-white transition-colors">
-                <input 
-                  type="checkbox" 
-                  checked={inputs.isCoveredByEmployerPlan}
-                  onChange={(e) => updateInput('isCoveredByEmployerPlan', e.target.checked)}
-                  className="w-5 h-5 text-indigo-600 border-slate-300 rounded focus:ring-indigo-500"
-                />
-                <span className="text-sm font-medium text-slate-700">You are covered by an employer retirement plan</span>
-              </label>
-              {inputs.filingStatus === 'marriedJointly' && (
-                <label className="flex items-center gap-3 cursor-pointer p-2 rounded-lg hover:bg-white transition-colors">
-                  <input 
-                    type="checkbox" 
-                    checked={inputs.isSpouseCoveredByEmployerPlan}
-                    onChange={(e) => updateInput('isSpouseCoveredByEmployerPlan', e.target.checked)}
-                    className="w-5 h-5 text-indigo-600 border-slate-300 rounded focus:ring-indigo-500"
-                  />
-                  <span className="text-sm font-medium text-slate-700">Spouse is covered by an employer retirement plan</span>
-                </label>
-              )}
-            </div>
-          </div>
-
-          {/* 401(k) / 403(b) Section */}
-          <div className="space-y-5">
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <label className="text-sm font-semibold text-slate-700">401(k) / 403(b) Contributions</label>
-                  <HelpTooltip content="Pre-tax contributions to employer-sponsored retirement plans. These reduce your taxable income dollar-for-dollar." />
-                </div>
-                <span className="text-xs text-indigo-600 font-semibold bg-indigo-50 px-3 py-1 rounded-full">
-                  Max {formatMoney(retirementLimit)}
-                </span>
-              </div>
-              <div className="relative">
-                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-medium">$</span>
-                <input 
-                  type="number" 
-                  value={inputs.retirementContributions || ''}
-                  onChange={(e) => {
-                    const value = parseFloat(e.target.value) || 0
-                    updateInput('retirementContributions', Math.min(value, retirementLimit))
-                  }}
-                  placeholder="0" 
-                  min="0"
-                  max={retirementLimit}
-                  className={`w-full bg-slate-50 border ${
-                    inputs.retirementContributions > retirementLimit ? 'border-red-300' : 
-                    inputs.retirementContributions > 0 && inputs.retirementContributions <= retirementLimit ? 'border-green-300' : 
-                    'border-slate-200'
-                  } text-slate-900 font-medium rounded-xl pl-8 pr-4 py-3 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all`}
-                />
-              </div>
-              {inputs.retirementContributions > retirementLimit && (
-                <p className="text-xs text-red-600 mt-1 flex items-center gap-1">
-                  <span>⚠</span> Exceeds maximum limit of {formatMoney(retirementLimit)}
-                </p>
-              )}
-              <p className="text-xs text-slate-500 mt-2">
-                {inputs.year} limit: {formatMoney(yearData.retirementLimit.standard)} standard • {formatMoney(yearData.retirementLimit.max)} with catch-up (age 50+)
-              </p>
-            </div>
-
-            {/* Spouse 401(k) / 403(b) - Only show when spouse is covered by employer plan */}
-            {inputs.filingStatus === 'marriedJointly' && inputs.isSpouseCoveredByEmployerPlan && (
-              <div className="border-t border-slate-200 pt-5">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <label className="text-sm font-semibold text-slate-700">Spouse 401(k) / 403(b) Contributions</label>
-                    <HelpTooltip content="Spouse's pre-tax contributions to employer-sponsored retirement plans. Each spouse has individual contribution limits." />
-                  </div>
-                  <span className="text-xs text-indigo-600 font-semibold bg-indigo-50 px-3 py-1 rounded-full">
-                    Max {formatMoney(spouseRetirementLimit)}
-                  </span>
-                </div>
-                <div className="relative">
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-medium">$</span>
-                  <input 
-                    type="number" 
-                    value={inputs.spouseRetirementContributions || ''}
-                    onChange={(e) => {
-                      const value = parseFloat(e.target.value) || 0
-                      updateInput('spouseRetirementContributions', Math.min(value, spouseRetirementLimit))
-                    }}
-                    placeholder="0" 
-                    min="0"
-                    max={spouseRetirementLimit}
-                    className={`w-full bg-slate-50 border ${
-                      inputs.spouseRetirementContributions > spouseRetirementLimit ? 'border-red-300' : 
-                      inputs.spouseRetirementContributions > 0 && inputs.spouseRetirementContributions <= spouseRetirementLimit ? 'border-green-300' : 
-                      'border-slate-200'
-                    } text-slate-900 font-medium rounded-xl pl-8 pr-4 py-3 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all`}
-                  />
-                </div>
-                {inputs.spouseRetirementContributions > spouseRetirementLimit && (
-                  <p className="text-xs text-red-600 mt-1 flex items-center gap-1">
-                    <span>⚠</span> Exceeds maximum limit of {formatMoney(spouseRetirementLimit)}
-                  </p>
-                )}
-                <p className="text-xs text-slate-500 mt-2">
-                  {inputs.year} limit: {formatMoney(yearData.retirementLimit.standard)} standard • {formatMoney(yearData.retirementLimit.max)} with catch-up (spouse age 50+)
-                </p>
-              </div>
+            {inputs.hsaCoverageType !== 'none' && (
+              <MoneyRow
+                label="HSA"
+                detail={`Up to ${formatMoney(hsaLimit)}`}
+                value={inputs.hsaContributions}
+                max={hsaLimit}
+                slider={{ step: 50, stops: bracketStop(inputs.hsaContributions, hsaLimit) }}
+                onChange={v => updateInput('hsaContributions', Math.min(v, hsaLimit))}
+              />
             )}
-          </div>
+            <MoneyRow
+              label="FSA"
+              detail={`Up to ${formatMoney(yearData.fsaLimit)}`}
+              value={inputs.fsaContributions}
+              max={yearData.fsaLimit}
+              onChange={v => updateInput('fsaContributions', Math.min(v, yearData.fsaLimit))}
+            />
+            <MoneyRow
+              label="Health premiums"
+              detail="Pre-tax, through your employer"
+              value={inputs.healthInsurancePremiums}
+              onChange={v => updateInput('healthInsurancePremiums', v)}
+            />
+            <MoneyRow
+              label="Student loan interest"
+              detail={`Up to ${formatMoney(yearData.studentLoanInterestLimit)}`}
+              value={inputs.studentLoanInterest}
+              max={yearData.studentLoanInterestLimit}
+              onChange={v => updateInput('studentLoanInterest', Math.min(v, yearData.studentLoanInterestLimit))}
+            />
+            <MoneyRow
+              label="Educator expenses"
+              detail={`Up to ${formatMoney(yearData.educatorExpensesLimit)}, K–12 classroom supplies`}
+              value={inputs.educatorExpenses}
+              max={yearData.educatorExpensesLimit}
+              onChange={v => updateInput('educatorExpenses', Math.min(v, yearData.educatorExpensesLimit))}
+            />
+          </>
+        )}
+      </Group>
 
-          {/* Traditional IRA Section */}
-          <div className="border-t border-slate-200 pt-6">
-            <h3 className="text-sm font-semibold text-slate-700 mb-4">Traditional IRA Contributions</h3>
-            
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {/* Your IRA */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2">
-                    <label className="text-sm font-semibold text-slate-600">Your IRA</label>
-                    <HelpTooltip content="Traditional IRA contributions. Deductibility depends on your income (MAGI) and whether you're covered by an employer retirement plan." />
-                  </div>
-                  <span className="text-xs text-indigo-600 font-semibold bg-indigo-50 px-2 py-0.5 rounded-full">
-                    Max {formatMoney(iraLimit)}
-                  </span>
-                </div>
-                <div className="relative">
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-medium">$</span>
-                  <input 
-                    type="number" 
-                    value={inputs.iraContributions || ''}
-                    onChange={(e) => {
-                      const value = parseFloat(e.target.value) || 0
-                      updateInput('iraContributions', Math.min(value, iraLimit))
-                    }}
-                    onFocus={handlePrimaryIRAFocus}
-                    placeholder="0" 
-                    min="0"
-                    max={iraLimit}
-                    className={`w-full bg-slate-50 border ${
-                      inputs.iraContributions > iraLimit ? 'border-red-300' : 
-                      inputs.iraContributions > 0 && inputs.iraContributions <= iraLimit ? 'border-green-300' : 
-                      'border-slate-200'
-                    } text-slate-900 font-medium rounded-xl pl-8 pr-4 py-3 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all`}
-                  />
-                </div>
-                {inputs.iraContributions > iraLimit && (
-                  <p className="text-xs text-red-600 flex items-center gap-1">
-                    <span>⚠</span> Exceeds maximum limit of {formatMoney(iraLimit)}
-                  </p>
-                )}
-                <p className="text-xs text-slate-500">
-                  {inputs.year} limit: {formatMoney(yearData.iraLimit.standard)} standard • {formatMoney(yearData.iraLimit.max)} catch-up
-                </p>
-                {inputs.iraContributions > 0 && (
-                  <div className="mt-3 pt-3 border-t border-slate-100">
-                    <label className="flex items-start gap-2 cursor-pointer group">
-                      <input 
-                        type="checkbox" 
-                        checked={inputs.isNonDeductibleIRA}
-                        onChange={(e) => updateInput('isNonDeductibleIRA', e.target.checked)}
-                        className="w-4 h-4 text-indigo-600 border-slate-300 rounded focus:ring-indigo-500 mt-0.5"
-                      />
-                      <div>
-                        <span className="text-xs font-medium text-slate-700 group-hover:text-slate-900">Non-deductible contribution</span>
-                        <p className="text-xs text-slate-500 mt-0.5">Useful for Backdoor Roth strategy</p>
-                      </div>
-                    </label>
-                  </div>
-                )}
-              </div>
+      <Group
+        title="Tips, overtime and more"
+        footer={showSchedule1A ? (
+          <>
+            {isMFS ? 'Tips and overtime can’t be deducted when married filing separately. ' : ''}
+            Tips and overtime phase out above {formatMoney(isJoint ? yearData.tipsDeduction.joint : yearData.tipsDeduction.other)} of income, car loan interest above {formatMoney(isJoint ? yearData.carLoanInterestDeduction.joint : yearData.carLoanInterestDeduction.other)}.
+            {inputs.state === 'CA' ? ' California doesn’t allow these; they lower federal tax only.' : ''}
+          </>
+        ) : undefined}
+      >
+        <DisclosureRow
+          label="Tips, overtime, car loan, charity"
+          detail={!showSchedule1A && schedule1ATotal > 0 ? formatMoney(schedule1ATotal) : undefined}
+          open={showSchedule1A}
+          onToggle={() => setShowSchedule1A(v => !v)}
+        />
+        {showSchedule1A && (
+          <>
+            <MoneyRow
+              label="Tips"
+              detail={`Up to ${formatMoney(yearData.tipsDeduction.max)}, part of income above`}
+              help="Tips from a job on the IRS tipped-occupations list, already included in your gross income."
+              value={inputs.qualifiedTips}
+              max={inputs.grossIncome}
+              capMessage="Capped at your gross income"
+              onChange={v => {
+                const tips = Math.min(v, inputs.grossIncome)
+                updateInput('qualifiedTips', tips)
+                updateInput('qualifiedOvertime', Math.min(inputs.qualifiedOvertime, inputs.grossIncome - tips))
+              }}
+            />
+            <MoneyRow
+              label="Overtime premium"
+              detail={`Up to ${formatMoney(overtimeMax)}, the extra “half” only`}
+              help="Only the extra half of time-and-a-half pay (the part above your regular rate), already included in your gross income."
+              value={inputs.qualifiedOvertime}
+              max={Math.max(0, inputs.grossIncome - inputs.qualifiedTips)}
+              capMessage="Capped at your income not already counted as tips"
+              onChange={v => updateInput('qualifiedOvertime', Math.min(v, inputs.grossIncome - inputs.qualifiedTips))}
+            />
+            <MoneyRow
+              label="Car loan interest"
+              detail={`Up to ${formatMoney(yearData.carLoanInterestDeduction.max)}, new US-assembled vehicle`}
+              help="Interest on a loan taken out after 2024 for a new car, SUV, van, pickup or motorcycle assembled in the US, for personal use."
+              value={inputs.carLoanInterest}
+              onChange={v => updateInput('carLoanInterest', v)}
+            />
+            <MoneyRow
+              label="Cash to charity"
+              detail={charityMax > 0 ? `Up to ${formatMoney(charityMax)} without itemizing` : 'Not deductible without itemizing in 2025'}
+              help="Cash gifts to qualifying charities (not donor-advised funds). Starting in 2026 you can deduct some without itemizing."
+              value={inputs.charitableDonations}
+              onChange={v => updateInput('charitableDonations', v)}
+            />
+          </>
+        )}
+      </Group>
 
-              {/* Spouse IRA */}
-              {inputs.filingStatus === 'marriedJointly' && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2">
-                      <label className="text-sm font-semibold text-slate-600">Spouse IRA</label>
-                      <HelpTooltip content="Spouse's Traditional IRA contributions. Each spouse has individual contribution limits and deduction eligibility." />
-                    </div>
-                    <span className="text-xs text-indigo-600 font-semibold bg-indigo-50 px-2 py-0.5 rounded-full">
-                      Max {formatMoney(spouseIraLimit)}
-                    </span>
-                  </div>
-                  <div className="relative">
-                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-medium">$</span>
-                    <input 
-                      type="number" 
-                      value={inputs.spouseIraContributions || ''}
-                    onChange={(e) => {
-                      const value = parseFloat(e.target.value) || 0
-                      updateInput('spouseIraContributions', Math.min(value, spouseIraLimit))
-                    }}
-                    onFocus={handleSpouseIRAFocus}
-                    placeholder="0" 
-                    min="0"
-                    max={spouseIraLimit}
-                    className={`w-full bg-slate-50 border ${
-                      inputs.spouseIraContributions > spouseIraLimit ? 'border-red-300' : 
-                      inputs.spouseIraContributions > 0 && inputs.spouseIraContributions <= spouseIraLimit ? 'border-green-300' : 
-                      'border-slate-200'
-                    } text-slate-900 font-medium rounded-xl pl-8 pr-4 py-3 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all`}
-                  />
-                </div>
-                {inputs.spouseIraContributions > spouseIraLimit && (
-                  <p className="text-xs text-red-600 flex items-center gap-1">
-                    <span>⚠</span> Exceeds maximum limit of {formatMoney(spouseIraLimit)}
-                  </p>
-                )}
-                <p className="text-xs text-slate-500">
-                  {inputs.year} limit: {formatMoney(yearData.iraLimit.standard)} standard • {formatMoney(yearData.iraLimit.max)} catch-up (spouse age 50+)
-                </p>
-                  {inputs.spouseIraContributions > 0 && (
-                    <div className="mt-3 pt-3 border-t border-slate-100">
-                      <label className="flex items-start gap-2 cursor-pointer group">
-                        <input 
-                          type="checkbox" 
-                          checked={inputs.isSpouseNonDeductibleIRA}
-                          onChange={(e) => updateInput('isSpouseNonDeductibleIRA', e.target.checked)}
-                          className="w-4 h-4 text-indigo-600 border-slate-300 rounded focus:ring-indigo-500 mt-0.5"
-                        />
-                        <div>
-                          <span className="text-xs font-medium text-slate-700 group-hover:text-slate-900">Non-deductible contribution</span>
-                          <p className="text-xs text-slate-500 mt-0.5">Useful for Backdoor Roth strategy</p>
-                        </div>
-                      </label>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Additional Deductions - Collapsible */}
-          <CollapsibleSection
-            title="Additional Deductions"
-            icon={<TrendingDown className="w-4 h-4 text-slate-500" />}
-            defaultOpen={inputs.hsaCoverageType !== 'none' || inputs.fsaContributions > 0 || inputs.healthInsurancePremiums > 0 || inputs.studentLoanInterest > 0 || inputs.educatorExpenses > 0}
-          >
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div>
-                <div className="flex items-center gap-2 mb-2">
-                  <label className="block text-sm font-semibold text-slate-600">HSA Coverage Type</label>
-                  <HelpTooltip content="Health Savings Account coverage type. Self-only covers one person, Family covers you and dependents." />
-                </div>
-                <div className="relative">
-                  <select 
-                    value={inputs.hsaCoverageType}
-                    onChange={(e) => updateInput('hsaCoverageType', e.target.value as any)}
-                    className="w-full appearance-none bg-slate-50 border border-slate-200 text-slate-900 font-medium rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
-                  >
-                    <option value="none">No HSA</option>
-                    <option value="selfOnly">Self-Only</option>
-                    <option value="family">Family</option>
-                  </select>
-                  <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5 pointer-events-none" />
-                </div>
-              </div>
-
-              {inputs.hsaCoverageType !== 'none' && (
-                <div>
-                  <div className="flex items-center gap-2 mb-2">
-                    <label className="block text-sm font-semibold text-slate-600">HSA Contributions</label>
-                    <HelpTooltip content={`Maximum HSA contribution for ${inputs.year}: ${inputs.hsaCoverageType === 'selfOnly' ? formatMoney(yearData.hsaLimit.selfOnly) : formatMoney(yearData.hsaLimit.family)}`} />
-                  </div>
-                  <div className="relative">
-                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-medium">$</span>
-                    <input 
-                      type="number" 
-                      value={inputs.hsaContributions || ''}
-                      onChange={(e) => {
-                        const value = parseFloat(e.target.value) || 0
-                        const max = inputs.hsaCoverageType === 'selfOnly' ? yearData.hsaLimit.selfOnly : yearData.hsaLimit.family
-                        updateInput('hsaContributions', Math.min(value, max))
-                      }}
-                      placeholder="0" 
-                      min="0"
-                      max={inputs.hsaCoverageType === 'selfOnly' ? yearData.hsaLimit.selfOnly : yearData.hsaLimit.family}
-                      className="w-full bg-slate-50 border border-slate-200 text-slate-900 font-medium rounded-xl pl-8 pr-4 py-3 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
-                    />
-                  </div>
-                  <p className="text-xs text-slate-500 mt-1">
-                    {inputs.year} limit: {inputs.hsaCoverageType === 'selfOnly' 
-                      ? formatMoney(yearData.hsaLimit.selfOnly) 
-                      : formatMoney(yearData.hsaLimit.family)}
-                  </p>
-                </div>
-              )}
-
-              <div>
-                <div className="flex items-center gap-2 mb-2">
-                  <label className="block text-sm font-semibold text-slate-600">FSA Contributions</label>
-                  <HelpTooltip content="Flexible Spending Account contributions are pre-tax deductions that reduce your taxable income." />
-                </div>
-                <div className="relative">
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-medium">$</span>
-                  <input 
-                    type="number" 
-                    value={inputs.fsaContributions || ''}
-                    onChange={(e) => {
-                      const value = parseFloat(e.target.value) || 0
-                      updateInput('fsaContributions', Math.min(value, yearData.fsaLimit))
-                    }}
-                    placeholder="0" 
-                    min="0"
-                    max={yearData.fsaLimit}
-                    className="w-full bg-slate-50 border border-slate-200 text-slate-900 font-medium rounded-xl pl-8 pr-4 py-3 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
-                  />
-                </div>
-                <p className="text-xs text-slate-500 mt-1">{inputs.year} limit: {formatMoney(yearData.fsaLimit)}</p>
-              </div>
-
-              <div>
-                <div className="flex items-center gap-2 mb-2">
-                  <label className="block text-sm font-semibold text-slate-600">Health Insurance Premiums</label>
-                  <HelpTooltip content="Pre-tax health insurance premiums paid through your employer that reduce your taxable income." />
-                </div>
-                <div className="relative">
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-medium">$</span>
-                  <input 
-                    type="number" 
-                    value={inputs.healthInsurancePremiums || ''}
-                    onChange={(e) => updateInput('healthInsurancePremiums', parseFloat(e.target.value) || 0)}
-                    placeholder="0" 
-                    min="0"
-                    className="w-full bg-slate-50 border border-slate-200 text-slate-900 font-medium rounded-xl pl-8 pr-4 py-3 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
-                  />
-                </div>
-                <p className="text-xs text-slate-500 mt-1">Pre-tax health insurance premiums</p>
-              </div>
-
-              <div>
-                <div className="flex items-center gap-2 mb-2">
-                  <label className="block text-sm font-semibold text-slate-600">Student Loan Interest</label>
-                  <HelpTooltip content={`Maximum deductible student loan interest for ${inputs.year}: ${formatMoney(yearData.studentLoanInterestLimit)}`} />
-                </div>
-                <div className="relative">
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-medium">$</span>
-                  <input 
-                    type="number" 
-                    value={inputs.studentLoanInterest || ''}
-                    onChange={(e) => {
-                      const value = parseFloat(e.target.value) || 0
-                      updateInput('studentLoanInterest', Math.min(value, yearData.studentLoanInterestLimit))
-                    }}
-                    placeholder="0" 
-                    min="0"
-                    max={yearData.studentLoanInterestLimit}
-                    className="w-full bg-slate-50 border border-slate-200 text-slate-900 font-medium rounded-xl pl-8 pr-4 py-3 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
-                  />
-                </div>
-                <p className="text-xs text-slate-500 mt-1">{inputs.year} limit: {formatMoney(yearData.studentLoanInterestLimit)}</p>
-              </div>
-
-              <div>
-                <div className="flex items-center gap-2 mb-2">
-                  <label className="block text-sm font-semibold text-slate-600">Educator Expenses</label>
-                  <HelpTooltip content={`Maximum educator expense deduction for ${inputs.year}: ${formatMoney(yearData.educatorExpensesLimit)}. Available to K-12 educators for classroom supplies.`} />
-                </div>
-                <div className="relative">
-                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-medium">$</span>
-                  <input 
-                    type="number" 
-                    value={inputs.educatorExpenses || ''}
-                    onChange={(e) => {
-                      const value = parseFloat(e.target.value) || 0
-                      updateInput('educatorExpenses', Math.min(value, yearData.educatorExpensesLimit))
-                    }}
-                    placeholder="0" 
-                    min="0"
-                    max={yearData.educatorExpensesLimit}
-                    className="w-full bg-slate-50 border border-slate-200 text-slate-900 font-medium rounded-xl pl-8 pr-4 py-3 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
-                  />
-                </div>
-                <p className="text-xs text-slate-500 mt-1">{inputs.year} limit: {formatMoney(yearData.educatorExpensesLimit)}</p>
-              </div>
-            </div>
-          </CollapsibleSection>
-        </div>
-      </section>
-
-      {/* IRA Warning Modals */}
       {primaryIRAEligibility && (
         <IRAWarningModal
           isOpen={showPrimaryIRAWarning}
@@ -724,7 +499,7 @@ export default function InputSection({ calculator }: InputSectionProps) {
         />
       )}
 
-      {spouseIRAEligibility && inputs.filingStatus === 'marriedJointly' && (
+      {spouseIRAEligibility && isJoint && (
         <IRAWarningModal
           isOpen={showSpouseIRAWarning}
           onClose={handleContinueSpouse}

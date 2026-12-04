@@ -1,21 +1,22 @@
-import type { Metadata } from 'next'
-import { Inter, Space_Mono } from 'next/font/google'
+import type { Metadata, Viewport } from 'next'
+import { Inter } from 'next/font/google'
 import './globals.css'
 
-const inter = Inter({ 
-  subsets: ['latin'],
-  variable: '--font-inter',
-})
-
-const spaceMono = Space_Mono({ 
-  subsets: ['latin'],
-  weight: '700',
-  variable: '--font-space-mono',
-})
+// DESIGN.md's substitute for SF Pro on non-Apple devices; Apple devices use the system font
+const inter = Inter({ subsets: ['latin'], variable: '--font-inter', display: 'swap' })
 
 export const metadata: Metadata = {
-  title: '2025 Modern Tax Calculator',
-  description: 'Real-time tax estimates based on projected 2025 IRS brackets',
+  title: 'Federal Tax Calculator',
+  description: 'Real-time federal and California income tax estimates for 2025, 2026 and 2027',
+}
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#F5F5F7' },
+    { media: '(prefers-color-scheme: dark)', color: '#000000' },
+  ],
 }
 
 export default function RootLayout({
@@ -24,11 +25,10 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="en">
-      <body className={`${inter.variable} ${spaceMono.variable} font-sans`}>
+    <html lang="en" className={inter.variable}>
+      <body className="font-sans">
         {children}
       </body>
     </html>
   )
 }
-

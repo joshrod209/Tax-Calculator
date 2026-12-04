@@ -15,48 +15,51 @@ export function getTaxYearData(year: TaxYear) {
 }
 
 /**
- * Get current/default tax year (defaults to 2025)
+ * Get current/default tax year (defaults to 2026)
  */
 export function getCurrentTaxYear(): TaxYear {
-    return 2025 as TaxYear;
+    return 2026 as TaxYear;
 }
 
 /**
- * Calculate standard deduction based on filing status, age, and year
+ * Calculate standard deduction based on filing status, age, and year.
+ * The additional 65+ amount applies per qualifying person: a spouse counts
+ * only on a joint return.
  */
-export function calculateStandardDeduction(filingStatus: FilingStatus, isAge65Plus: boolean, year: TaxYear): number {
+export function calculateStandardDeduction(
+    filingStatus: FilingStatus,
+    isAge65Plus: boolean,
+    year: TaxYear,
+    isSpouseAge65Plus = false
+): number {
     const yearData = getTaxYearData(year);
     let deduction = yearData.standardDeductions[filingStatus];
-    
-    if (isAge65Plus) {
-        deduction += yearData.age65PlusDeductions[filingStatus];
-    }
-    
+    const extra = yearData.age65PlusDeductions[filingStatus];
+
+    if (isAge65Plus) deduction += extra;
+    if (filingStatus === 'marriedJointly' && isSpouseAge65Plus) deduction += extra;
+
     return deduction;
 }
 
 /**
- * Calculate MAGI (Modified Adjusted Gross Income) for Traditional IRA eligibility
+ * Income after payroll pre-tax items and educator expenses, before the IRA and
+ * student loan interest deductions. This is the MAGI used for Traditional IRA
+ * deductibility and Roth eligibility.
  */
 export function calculateMAGI(
     grossIncome: number,
     retirementContributions: number,
-    spouseRetirementContributions: number,
     hsaContributions: number,
     healthInsurancePremiums: number,
     fsaContributions: number,
-    studentLoanInterest: number,
     educatorExpenses: number
 ): number {
-    let magi = grossIncome;
-    magi = Math.max(0, magi - retirementContributions);
-    magi = Math.max(0, magi - spouseRetirementContributions);
-    magi = Math.max(0, magi - hsaContributions);
-    magi = Math.max(0, magi - healthInsurancePremiums);
-    magi = Math.max(0, magi - fsaContributions);
-    magi = Math.max(0, magi - studentLoanInterest);
-    magi = Math.max(0, magi - educatorExpenses);
-    return magi;
+    return Math.max(
+        0,
+        grossIncome - retirementContributions - hsaContributions -
+            healthInsurancePremiums - fsaContributions - educatorExpenses
+    );
 }
 
 /**
@@ -66,8 +69,10 @@ export function findTaxBracket(taxableIncome: number, filingStatus: FilingStatus
     const yearData = getTaxYearData(year);
     const brackets = yearData.brackets[filingStatus];
     
+    // Match on the upper bound only: bracket mins are whole dollars, so fractional
+    // incomes (e.g. 11,925.50) would otherwise fall between brackets.
     for (const bracket of brackets) {
-        if (taxableIncome >= bracket.min && taxableIncome <= bracket.max) {
+        if (taxableIncome <= bracket.max) {
             return bracket;
         }
     }
@@ -126,6 +131,7 @@ export function getBracketInfo(bracket: { rate: number }) {
     };
 }
 
+
 export interface TaxBracketBreakdown {
     rate: number;
     ratePercent: number;
@@ -137,55 +143,83 @@ export interface TaxBracketBreakdown {
 }
 
 /**
- * Calculate tax bracket breakdown showing how much income is taxed at each rate
+ * Calculate tax bracket breakdown showing how much income is taxed at each rate.
+ * Each bracket starts where the previous one ends (bracket.min is the display
+ * value and is $1 higher, which would drop a dollar per bracket).
  */
 export function calculateTaxBracketBreakdown(
     taxableIncome: number,
     filingStatus: FilingStatus,
     year: TaxYear
 ): TaxBracketBreakdown[] {
-    const yearData = getTaxYearData(year);
-    const brackets = yearData.brackets[filingStatus];
+    const brackets = getTaxYearData(year).brackets[filingStatus];
     const breakdown: TaxBracketBreakdown[] = [];
-    
+    let lower = 0;
+
     for (const bracket of brackets) {
-        let incomeInBracket = 0;
-        let taxInBracket = 0;
-        let isActive = false;
-        
-        if (taxableIncome <= bracket.min) {
-            // User's income hasn't reached this bracket yet
-            incomeInBracket = 0;
-            taxInBracket = 0;
-            isActive = false;
-        } else if (taxableIncome >= bracket.max) {
-            // User's income fills this entire bracket
-            incomeInBracket = bracket.max - bracket.min;
-            taxInBracket = incomeInBracket * bracket.rate;
-            isActive = false;
-        } else {
-            // User's income is within this bracket (current bracket)
-            incomeInBracket = taxableIncome - bracket.min;
-            taxInBracket = incomeInBracket * bracket.rate;
-            isActive = true;
-        }
-        
+        if (taxableIncome <= lower && breakdown.length > 0) break;
+
+        const isActive = taxableIncome <= bracket.max;
+        const incomeInBracket = Math.max(0, Math.min(taxableIncome, bracket.max) - lower);
+
         breakdown.push({
             rate: bracket.rate,
             ratePercent: Math.round(bracket.rate * 100),
             min: bracket.min,
             max: bracket.max === Infinity ? 999999999 : bracket.max,
             incomeInBracket,
-            taxInBracket,
+            taxInBracket: incomeInBracket * bracket.rate,
             isActive
         });
-        
-        // Stop after the active bracket
-        if (isActive) {
-            break;
-        }
+
+        if (isActive) break;
+        lower = bracket.max;
     }
-    
+
     return breakdown;
 }
 
+export interface BracketPosition {
+    ratePercent: number;
+    /** Taxable income where this bracket starts (the previous bracket's top) */
+    lower: number;
+    /** Top of this bracket, or null for the open-ended top bracket */
+    upper: number | null;
+    /** Taxable income already in this bracket */
+    into: number;
+    /** Taxable income left before the next bracket, or null in the top bracket */
+    until: number | null;
+    nextRatePercent: number | null;
+    previousRatePercent: number | null;
+    /** 0–1, how far through the bracket (0 in the top bracket) */
+    progress: number;
+}
+
+/**
+ * Where taxable income sits inside its bracket. Used for the bracket meter and
+ * for the contribution slider's "lower bracket" stop: lowering taxable income
+ * by `into` lands it at the top of the previous bracket.
+ */
+export function bracketPosition(taxableIncome: number, filingStatus: FilingStatus, year: TaxYear): BracketPosition {
+    const brackets = getTaxYearData(year).brackets[filingStatus];
+    const taxable = Math.max(0, taxableIncome);
+    let lower = 0;
+    for (let i = 0; i < brackets.length; i++) {
+        const b = brackets[i];
+        if (taxable <= b.max || i === brackets.length - 1) {
+            const upper = b.max === Infinity ? null : b.max;
+            return {
+                ratePercent: Math.round(b.rate * 100),
+                lower,
+                upper,
+                into: taxable - lower,
+                until: upper === null ? null : upper - taxable,
+                nextRatePercent: i + 1 < brackets.length ? Math.round(brackets[i + 1].rate * 100) : null,
+                previousRatePercent: i > 0 ? Math.round(brackets[i - 1].rate * 100) : null,
+                progress: upper === null ? 0 : (taxable - lower) / (upper - lower),
+            };
+        }
+        lower = b.max;
+    }
+    throw new Error('unreachable');
+}

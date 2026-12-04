@@ -1,380 +1,296 @@
 'use client'
 
 import { useState } from 'react'
-import { PieChart, TrendingUp, Info, ChevronDown, ChevronUp } from 'lucide-react'
 import { useTaxCalculator } from '@/hooks/useTaxCalculator'
-import { formatMoney, formatPercentage, calculateTaxBracketBreakdown } from '@/lib/utils'
-import { calculateIRAContributionRecommendations } from '@/lib/ira-calculations'
+import { formatMoney, formatPercentage, calculateTaxBracketBreakdown, bracketPosition, type BracketPosition } from '@/lib/utils'
+import { isCaliforniaProvisional } from '@/lib/state-tax'
+import { Group, ValueRow, DisclosureRow, RollingNumber, ChangeBadge, useChangeBurst } from './ui'
+
+const minus = (n: number) => (n > 0 ? `−${formatMoney(n)}` : formatMoney(0))
+const hasSavings = (s: { taxSavings: number } | null) => (s?.taxSavings ?? 0) > 0
 
 interface ResultsSectionProps {
   calculator: ReturnType<typeof useTaxCalculator>
 }
 
+type Calc = ReturnType<typeof useTaxCalculator>
+
+function IraGroup({
+  title,
+  who,
+  deduction,
+  rec,
+  nonDeductible,
+  contribution,
+}: {
+  title: string
+  who: 'you' | 'your spouse'
+  deduction: NonNullable<NonNullable<Calc['results']>['spouseIraDeductionInfo']>
+  rec: NonNullable<Calc['iraRecommendations']>
+  nonDeductible: boolean
+  contribution: number
+}) {
+  // The deduction only means something once there's an amount; "$0, fully deductible"
+  // before anything is entered reads as a contradiction (matches the iPhone app)
+  const showDeduction = contribution > 0
+  const eligibility = deduction.isNonDeductible
+    ? "A Traditional IRA isn't deductible at your income"
+    : deduction.isPartiallyDeductible
+      ? 'A Traditional IRA is partly deductible at your income'
+      : `You can deduct up to ${formatMoney(deduction.maxContribution)} in a Traditional IRA`
+  const status = nonDeductible
+    ? { text: 'Marked non-deductible', tone: 'text-secondary' }
+    : deduction.isFullyDeductible
+      ? { text: 'Fully deductible', tone: 'text-positive' }
+      : deduction.isPartiallyDeductible
+        ? { text: 'Partly deductible at this income', tone: 'text-warning' }
+        : { text: 'Not deductible at this income', tone: 'text-negative' }
+
+  const showBackdoor = deduction.isNonDeductible && !rec.rothEligible && rec.globalLimit > 0
+  const footer = showBackdoor
+    ? <>A backdoor Roth may fit: contribute {formatMoney(rec.globalLimit)} to a non-deductible Traditional IRA, then convert it to a Roth. It works best when {who === 'you' ? 'you have' : 'your spouse has'} no other Traditional IRA balance (pro-rata rule).</>
+    : rec.estimatedTaxSavings > 0 && !nonDeductible && rec.recommendedTrad > 0
+      ? <>Putting {formatMoney(rec.recommendedTrad)} in a Traditional IRA lowers the tax bill by about {formatMoney(rec.estimatedTaxSavings)}.</>
+      : undefined
+
+  return (
+    <Group title={title} footer={footer}>
+      {showDeduction && (
+        <ValueRow
+          label="Deductible amount"
+          detail={<span className={status.tone}>{status.text}</span>}
+          value={formatMoney(nonDeductible ? 0 : deduction.deductibleAmount)}
+          emphasis
+        />
+      )}
+      {!showDeduction && who === 'you' && (
+        <ValueRow
+          label={eligibility}
+          detail="Enter a Traditional IRA amount to see your deduction."
+          value={null}
+          emphasis
+        />
+      )}
+      {rec.recommendedTrad > 0 && (
+        <ValueRow label="Suggested Traditional IRA" value={formatMoney(rec.recommendedTrad)} />
+      )}
+      {rec.recommendedRoth > 0 && (
+        <ValueRow label="Suggested Roth IRA" value={formatMoney(rec.recommendedRoth)} />
+      )}
+      {showBackdoor && !showDeduction && rec.recommendedTrad <= 0 && (
+        <ValueRow label="Direct Roth IRA" value="Not eligible" />
+      )}
+    </Group>
+  )
+}
+
+/* Where taxable income sits in its bracket (adapted from the Tide Progress moment).
+ * The fill eases to its new width as inputs change. Ink, not blue: it isn't tappable. */
+function BracketMeter({ position: p }: { position: BracketPosition }) {
+  const percent = p.upper === null ? 100 : Math.round(p.progress * 100)
+  const summary = p.until === null
+    ? `Top bracket, ${p.ratePercent}%. ${formatMoney(p.into)} of taxable income is in it.`
+    : p.until < 1
+      ? `Top of the ${p.ratePercent}% bracket. ${formatMoney(p.into)} of taxable income is in it.`
+      : `${p.ratePercent}% bracket. ${formatMoney(p.into)} of taxable income is in it, ${formatMoney(p.until)} until the ${p.nextRatePercent}% bracket.`
+  return (
+    <div className="px-[17px] py-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="text-[17px] text-label">{p.ratePercent}% bracket</p>
+        <p className="text-right text-[14px] tabular-nums text-secondary">
+          {p.until === null ? 'Top bracket' : p.until < 1 ? `Top of the ${p.ratePercent}% bracket` : `${formatMoney(p.until)} until ${p.nextRatePercent}%`}
+        </p>
+      </div>
+      <div
+        role="meter"
+        aria-label="Position in tax bracket"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        aria-valuetext={summary}
+        className="mt-2 h-1.5 overflow-hidden rounded-full bg-fill/20"
+      >
+        <div
+          className="h-full rounded-full bg-label transition-[width] duration-500 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
+          style={{ width: `${percent}%` }}
+        />
+      </div>
+      <p className="mt-1.5 text-[14px] leading-[1.43] tabular-nums text-secondary">
+        {formatMoney(p.into)} of taxable income is taxed at {p.ratePercent}%
+      </p>
+    </div>
+  )
+}
+
 export default function ResultsSection({ calculator }: ResultsSectionProps) {
   const { inputs, results, iraRecommendations, spouseIraRecommendations } = calculator
-  const [isBreakdownExpanded, setIsBreakdownExpanded] = useState(false)
-  
-  const bracketBreakdown = results && inputs.filingStatus 
+  const [showBrackets, setShowBrackets] = useState(false)
+  // Hooks run before the empty-state return
+  const { delta } = useChangeBurst(results && inputs.filingStatus ? results.takeHomePay : null)
+
+  const bracketBreakdown = results && inputs.filingStatus
     ? calculateTaxBracketBreakdown(results.taxableIncome, inputs.filingStatus, inputs.year)
     : []
 
   if (!results || !inputs.filingStatus) {
     return (
-      <div className="lg:sticky lg:top-8 space-y-6">
-        <div className="bg-white rounded-3xl p-8 shadow-sm border border-slate-100">
-          <div className="text-center space-y-3">
-            <div className="w-16 h-16 mx-auto bg-indigo-100 rounded-full flex items-center justify-center">
-              <PieChart className="w-8 h-8 text-indigo-600" />
-            </div>
-            <div>
-              <p className="text-slate-700 font-semibold mb-1">Ready to Calculate</p>
-              <p className="text-slate-500 text-sm">Enter your filing status and income to see your tax estimate</p>
-            </div>
-            <div className="pt-4 border-t border-slate-200">
-              <p className="text-xs text-slate-400">Start by selecting your filing status and entering your gross income</p>
-            </div>
-          </div>
+      <div className="lg:sticky lg:top-8">
+        <div className="rounded-ds-lg border border-separator bg-surface px-6 py-12 text-center">
+          <p className="text-[17px] font-semibold text-label">Your estimate shows up here</p>
+          <p className="mx-auto mt-1 max-w-xs text-[15px] text-secondary">
+            Choose a filing status and enter your income to start.
+          </p>
         </div>
       </div>
     )
   }
 
-  const takeHome = results.grossIncome - results.taxObligation - results.totalDeductions
+  const takeHome = results.takeHomePay
+  const isRefund = results.netIncomeTax < 0
+  const federalLabel = isRefund ? 'Federal refund' : 'Federal tax'
+  const ca = results.stateTax
+  const hasAdditionalMedicare = results.medicareTax > results.payrollWages * 0.0145 + 0.005
+  const tips = [
+    results.potentialSavings401k && hasSavings(results.potentialSavings401k) && {
+      label: `Add ${formatMoney(results.potentialSavings401k.additional401k)} to your 401(k)`,
+      value: results.potentialSavings401k.taxSavings,
+    },
+    results.potentialSavingsMax401k && hasSavings(results.potentialSavingsMax401k) && {
+      label: `Max out your 401(k)`,
+      detail: `${formatMoney(results.maxAdditional401k)} of room left under the ${formatMoney(results.retirementLimit)} limit`,
+      value: results.potentialSavingsMax401k.taxSavings,
+    },
+    results.potentialSavingsIRA && hasSavings(results.potentialSavingsIRA) && !inputs.isNonDeductibleIRA && {
+      label: `Add ${formatMoney(results.potentialSavingsIRA.additionalIRA)} to your IRA`,
+      value: results.potentialSavingsIRA.taxSavings,
+    },
+  ].filter(Boolean) as { label: string; detail?: string; value: number }[]
 
   return (
-    <div className="lg:sticky lg:top-8 space-y-6" data-results-section>
-      {/* Main Result Card */}
-      <div className="bg-indigo-900 text-white rounded-3xl p-8 shadow-xl shadow-indigo-900/20 relative overflow-hidden transition-all duration-300 hover:shadow-2xl hover:shadow-indigo-900/30">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-500 rounded-full mix-blend-overlay filter blur-3xl opacity-20 -mr-16 -mt-16"></div>
-        <div className="absolute bottom-0 left-0 w-48 h-48 bg-purple-500 rounded-full mix-blend-overlay filter blur-3xl opacity-20 -ml-10 -mb-10"></div>
-        
-        <div className="relative z-10 animate-in fade-in slide-in-from-bottom-4 duration-500">
-          <p className="text-indigo-200 font-medium mb-1">Estimated Take Home Pay</p>
-          <h2 className="text-5xl font-bold tracking-tighter mb-6 font-mono transition-all duration-300">{formatMoney(takeHome)}</h2>
-
-          <div className="grid grid-cols-2 gap-4 bg-white/10 rounded-2xl p-4 backdrop-blur-sm">
-            <div className="transition-all duration-300 hover:bg-white/5 rounded-lg p-2 -m-2">
-              <p className="text-indigo-200 text-xs mb-1">Effective Tax Rate</p>
-              <p className="text-xl font-bold text-white">{formatPercentage(results.effectiveRate)}</p>
-            </div>
-            <div className="transition-all duration-300 hover:bg-white/5 rounded-lg p-2 -m-2">
-              <p className="text-indigo-200 text-xs mb-1">Total Tax Owed</p>
-              <p className="text-xl font-bold text-white">{formatMoney(results.taxObligation)}</p>
-            </div>
-          </div>
+    <div className="space-y-8 lg:sticky lg:top-8" data-results-section id="results">
+      {/* Summary */}
+      <section className="glow-rim p-6" data-lit={delta !== null ? '' : undefined}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="glow-dim text-[17px]">Estimated take-home pay</p>
+          <ChangeBadge delta={delta} onTile />
         </div>
-      </div>
-
-      {/* Detailed Breakdown */}
-      <div className="bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
-        <div className="flex items-center gap-2 mb-6 text-slate-400 uppercase text-xs font-bold tracking-wider">
-          <PieChart className="w-4 h-4" /> Calculation Breakdown
-        </div>
-
-        <div className="space-y-4">
-          <div className="flex justify-between items-center py-2 border-b border-slate-100">
-            <span className="text-slate-600 font-medium">Gross Income</span>
-            <span className="text-slate-900 font-bold">{formatMoney(results.grossIncome)}</span>
+        <RollingNumber
+          value={takeHome}
+          className="mt-1 block font-display text-[44px] font-medium tracking-[-0.02em] tabular-nums sm:text-[56px]"
+        />
+        <p className="glow-dim mt-2 text-[17px] tabular-nums">About {formatMoney(takeHome / 12)} a month</p>
+        <div className={`mt-6 grid border-t border-white/10 pt-4 ${ca ? 'grid-cols-3' : 'grid-cols-2'}`}>
+          <div>
+            <p className="glow-dim text-[14px]">{federalLabel}</p>
+            <p className="mt-0.5 text-[21px] font-semibold tabular-nums">{formatMoney(Math.abs(results.netIncomeTax))}</p>
           </div>
-
-          <div className="flex justify-between items-center py-2 border-b border-slate-100">
-            <span className="text-slate-600 font-medium">Standard Deduction</span>
-            <span className="text-slate-900 font-bold">-{formatMoney(results.standardDeduction)}</span>
-          </div>
-
-          <div className="flex justify-between items-center py-2 border-b border-slate-100">
-            <span className="text-slate-600 font-medium">Pre-Tax Deductions</span>
-            <span className="text-slate-900 font-bold">-{formatMoney(results.totalDeductions)}</span>
-          </div>
-
-          <div className="flex justify-between items-center py-2 border-b border-slate-200">
-            <span className="text-slate-700 font-semibold">Taxable Income</span>
-            <span className="text-slate-900 font-bold text-lg">{formatMoney(results.taxableIncome)}</span>
-          </div>
-
-          <div className="bg-slate-50 rounded-xl p-4 mt-4">
-            <div className="flex justify-between items-center mb-2">
-              <span className="text-slate-600 text-sm">Marginal Tax Bracket</span>
-              <span className="text-indigo-600 font-bold">{results.bracketInfo.rateName}</span>
-            </div>
-            <div className="flex justify-between items-center">
-              <span className="text-slate-600 text-sm">Federal Tax</span>
-              <span className="text-slate-900 font-bold">{formatMoney(results.taxObligation + results.dependentCredit)}</span>
-            </div>
-            {results.dependentCredit > 0 && (
-              <div className="flex justify-between items-center mt-2 pt-2 border-t border-slate-200">
-                <span className="text-slate-600 text-sm">Dependent Credit ({inputs.numDependents})</span>
-                <span className="text-green-600 font-bold">-{formatMoney(results.dependentCredit)}</span>
-              </div>
-            )}
-            <div className="flex justify-between items-center mt-2 pt-2 border-t border-slate-200">
-              <span className="text-slate-700 font-semibold text-sm">Total Tax Owed</span>
-              <span className="text-slate-900 font-bold">{formatMoney(results.taxObligation)}</span>
-            </div>
-          </div>
-
-          {/* Tax Bracket Breakdown - Expandable */}
-          {bracketBreakdown.length > 0 && (
-            <div className="mt-4 border-t border-slate-200 pt-4">
-              <button
-                onClick={() => setIsBreakdownExpanded(!isBreakdownExpanded)}
-                className="w-full flex items-center justify-between text-left hover:bg-slate-50 rounded-lg p-2 transition-colors"
-              >
-                <span className="text-sm font-semibold text-slate-700">Tax Bracket Breakdown</span>
-                {isBreakdownExpanded ? (
-                  <ChevronUp className="w-4 h-4 text-slate-500" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 text-slate-500" />
-                )}
-              </button>
-              
-              {isBreakdownExpanded && (
-                <div className="mt-3 overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-200">
-                        <th className="text-left py-2 px-2 text-slate-600 font-semibold">Tax Rate</th>
-                        <th className="text-left py-2 px-2 text-slate-600 font-semibold">Income Range</th>
-                        <th className="text-right py-2 px-2 text-slate-600 font-semibold">Income in Bracket</th>
-                        <th className="text-right py-2 px-2 text-slate-600 font-semibold">Tax at This Rate</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {bracketBreakdown.map((bracket, index) => (
-                        <tr
-                          key={index}
-                          className={`border-b border-slate-100 ${
-                            bracket.isActive ? 'bg-indigo-50' : index % 2 === 0 ? 'bg-white' : 'bg-slate-50'
-                          }`}
-                        >
-                          <td className="py-2 px-2">
-                            <span className={`font-semibold ${bracket.isActive ? 'text-indigo-700' : 'text-slate-700'}`}>
-                              {bracket.ratePercent}%
-                            </span>
-                          </td>
-                          <td className="py-2 px-2 text-slate-600">
-                            {formatMoney(bracket.min)} - {bracket.max === 999999999 ? '∞' : formatMoney(bracket.max)}
-                          </td>
-                          <td className="py-2 px-2 text-right font-medium text-slate-900">
-                            {formatMoney(bracket.incomeInBracket)}
-                          </td>
-                          <td className="py-2 px-2 text-right font-semibold text-slate-900">
-                            {formatMoney(bracket.taxInBracket)}
-                          </td>
-                        </tr>
-                      ))}
-                      <tr className="border-t-2 border-slate-300 bg-slate-100">
-                        <td colSpan={3} className="py-2 px-2 font-semibold text-slate-700">
-                          Total Tax (before dependent credit)
-                        </td>
-                        <td className="py-2 px-2 text-right font-bold text-slate-900">
-                          {formatMoney(bracketBreakdown.reduce((sum, b) => sum + b.taxInBracket, 0))}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              )}
+          {ca && (
+            <div className="border-l border-white/10 pl-3">
+              <p className="glow-dim text-[14px]">California</p>
+              <p className="mt-0.5 text-[21px] font-semibold tabular-nums">{formatMoney(results.stateIncomeTax)}</p>
             </div>
           )}
+          <div className={`border-l border-white/10 ${ca ? 'pl-3' : 'pl-4'}`}>
+            <p className="glow-dim text-[14px]">Effective rate</p>
+            <p className="mt-0.5 text-[21px] font-semibold tabular-nums">{formatPercentage(results.effectiveRate)}</p>
+          </div>
         </div>
-      </div>
+        <p className="glow-dim mt-4 text-[14px] leading-[1.43]">After income tax, payroll tax{ca ? ', SDI' : ''} and what you set aside for retirement and health accounts.</p>
+      </section>
 
-      {/* IRA Eligibility Card */}
+      {/* Breakdown */}
+      <Group title="How it adds up">
+        <ValueRow label="Gross income" value={formatMoney(results.grossIncome)} />
+        <ValueRow label="Pre-tax deductions" value={minus(results.totalDeductions)} />
+        <ValueRow label="Standard deduction" value={minus(results.standardDeduction)} />
+        {results.seniorDeduction > 0 && (
+          <ValueRow label="Senior deduction" value={minus(results.seniorDeduction)} />
+        )}
+        {results.tipsDeduction > 0 && <ValueRow label="No tax on tips" value={minus(results.tipsDeduction)} />}
+        {results.overtimeDeduction > 0 && <ValueRow label="No tax on overtime" value={minus(results.overtimeDeduction)} />}
+        {results.carLoanInterestDeduction > 0 && <ValueRow label="Car loan interest" value={minus(results.carLoanInterestDeduction)} />}
+        {results.charitableDeduction > 0 && <ValueRow label="Cash to charity" value={minus(results.charitableDeduction)} />}
+        <ValueRow label="Taxable income" value={formatMoney(results.taxableIncome)} emphasis />
+        <BracketMeter position={bracketPosition(results.taxableIncome, inputs.filingStatus, inputs.year)} />
+        <ValueRow label="Tax before credits" value={formatMoney(results.taxBeforeCredits)} />
+        {results.dependentCredit > 0 && (
+          <ValueRow label="Child and dependent credits" value={minus(results.dependentCredit)} tone="positive" />
+        )}
+        {results.refundableChildCredit > 0 && (
+          <ValueRow label="Refundable child credit" value={minus(results.refundableChildCredit)} tone="positive" />
+        )}
+        <ValueRow
+          label={isRefund ? 'Federal refund' : 'Federal income tax'}
+          value={formatMoney(Math.abs(results.netIncomeTax))}
+          emphasis
+          tone={isRefund ? 'positive' : undefined}
+        />
+        {bracketBreakdown.length > 0 && (
+          <DisclosureRow label="Tax by bracket" open={showBrackets} onToggle={() => setShowBrackets(v => !v)} />
+        )}
+        {showBrackets && bracketBreakdown.map(b => (
+          <ValueRow
+            key={b.ratePercent}
+            label={<span className={b.isActive ? 'font-semibold text-accent' : ''}>{b.ratePercent}%</span>}
+            detail={`${formatMoney(b.incomeInBracket)} taxed · ${formatMoney(b.min)}–${b.max === 999999999 ? 'up' : formatMoney(b.max)}`}
+            value={formatMoney(b.taxInBracket)}
+          />
+        ))}
+      </Group>
+
+      <Group title="Payroll taxes">
+        <ValueRow label="Social Security" detail="6.2% up to the yearly wage cap" value={formatMoney(results.socialSecurityTax)} />
+        <ValueRow label="Medicare" detail={hasAdditionalMedicare ? '1.45% + 0.9% on high wages' : '1.45%'} value={formatMoney(results.medicareTax)} />
+        <ValueRow label="Total payroll tax" value={formatMoney(results.payrollTax)} emphasis />
+      </Group>
+
+      {ca && (
+        <Group
+          title="California"
+          footer={isCaliforniaProvisional(inputs.year) ? `Uses the latest published brackets until California releases ${inputs.year} figures.` : undefined}
+        >
+          <ValueRow label="California taxable income" value={formatMoney(ca.taxableIncome)} />
+          <ValueRow label="Tax before credits" detail={`Top bracket ${formatPercentage(ca.marginalRate)}`} value={formatMoney(ca.taxBeforeCredits)} />
+          {ca.exemptionCredits > 0 && <ValueRow label="Exemption credits" value={minus(ca.exemptionCredits)} tone="positive" />}
+          {ca.rentersCredit > 0 && <ValueRow label="Renter's credit" value={minus(ca.rentersCredit)} tone="positive" />}
+          {ca.surtax > 0 && <ValueRow label="Behavioral health tax" detail="1% over $1 million" value={formatMoney(ca.surtax)} />}
+          <ValueRow label="California income tax" value={formatMoney(results.stateIncomeTax)} emphasis />
+          <ValueRow
+            label="State disability insurance"
+            detail={`SDI, ${formatPercentage(results.statePayrollTax / Math.max(1, results.payrollWages) * 100)} of wages`}
+            value={formatMoney(results.statePayrollTax)}
+          />
+        </Group>
+      )}
+
       {iraRecommendations && (
-        <div className="bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
-          <div className="flex items-center gap-2 mb-4 text-slate-400 uppercase text-xs font-bold tracking-wider">
-            <Info className="w-4 h-4" /> Traditional IRA Eligibility
-          </div>
-          
-          <div className="space-y-3">
-            <div>
-              <p className="text-sm font-semibold text-slate-700 mb-1">Your Deductible Amount</p>
-              <p className="text-lg font-bold text-indigo-600">
-                {formatMoney(inputs.isNonDeductibleIRA ? 0 : results.iraDeductionInfo.deductibleAmount)}
-              </p>
-              {inputs.isNonDeductibleIRA ? (
-                <p className="text-xs text-blue-600 mt-1">ℹ Non-deductible contribution (marked by user)</p>
-              ) : (
-                <>
-                  {results.iraDeductionInfo.isFullyDeductible && (
-                    <p className="text-xs text-green-600 mt-1">✓ Fully deductible</p>
-                  )}
-                  {results.iraDeductionInfo.isPartiallyDeductible && (
-                    <p className="text-xs text-yellow-600 mt-1">⚠ Partially deductible</p>
-                  )}
-                  {results.iraDeductionInfo.isNonDeductible && (
-                    <p className="text-xs text-red-600 mt-1">✗ Not deductible</p>
-                  )}
-                </>
-              )}
-            </div>
-
-            {iraRecommendations.recommendedTrad > 0 && (
-              <div className="bg-indigo-50 rounded-xl p-4 mt-4">
-                <p className="text-xs font-semibold text-indigo-700 mb-2">Recommended Contribution Strategy</p>
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-slate-700">Put</span>
-                    <span className="text-sm font-bold text-indigo-700">{formatMoney(iraRecommendations.recommendedTrad)}</span>
-                    <span className="text-xs font-semibold text-slate-700">in Traditional IRA</span>
-                  </div>
-                  {iraRecommendations.recommendedRoth > 0 && (
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-slate-700">Put</span>
-                      <span className="text-sm font-bold text-indigo-700">{formatMoney(iraRecommendations.recommendedRoth)}</span>
-                      <span className="text-xs font-semibold text-slate-700">in Roth IRA</span>
-                    </div>
-                  )}
-                </div>
-                {results.marginalRate > 0 && !inputs.isNonDeductibleIRA && (
-                  <div className="mt-3 pt-3 border-t border-indigo-200">
-                    <p className="text-xs text-slate-600">
-                      <strong>Tax Savings:</strong> Contributing <strong className="text-indigo-700">{formatMoney(iraRecommendations.recommendedTrad)}</strong> to Traditional IRA at your current tax rate of <strong className="text-indigo-700">{formatPercentage(results.marginalRate)}</strong> will reduce your tax liability by approximately <strong className="text-indigo-700">{formatMoney(iraRecommendations.recommendedTrad * (results.marginalRate / 100))}</strong>.
-                    </p>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Backdoor Roth IRA recommendation when Traditional is not deductible and Roth is not eligible */}
-            {results.iraDeductionInfo.isNonDeductible && !iraRecommendations.rothEligible && iraRecommendations.globalLimit > 0 && (
-              <div className="bg-blue-50 rounded-xl p-4 mt-4 border border-blue-200">
-                <p className="text-xs font-semibold text-blue-700 mb-2">Consider Backdoor Roth IRA</p>
-                <p className="text-xs text-slate-600 mb-2">
-                  Since Traditional IRA contributions are not deductible and you're not eligible for direct Roth IRA contributions, consider a <strong>Backdoor Roth IRA</strong> strategy:
-                </p>
-                <div className="space-y-1 text-xs text-slate-600">
-                  <p>1. Contribute {formatMoney(iraRecommendations.globalLimit)} to a non-deductible Traditional IRA</p>
-                  <p>2. Immediately convert it to a Roth IRA (no tax on conversion since it's already after-tax)</p>
-                  <p>3. Future growth will be tax-free in the Roth IRA</p>
-                </div>
-                <p className="text-xs text-slate-500 mt-2 italic">
-                  Note: This strategy works best if you don't have existing Traditional IRA balances to avoid pro-rata rules.
-                </p>
-              </div>
-            )}
-          </div>
-        </div>
+        <IraGroup
+          title="Traditional IRA"
+          who="you"
+          deduction={results.iraDeductionInfo}
+          rec={iraRecommendations}
+          nonDeductible={inputs.isNonDeductibleIRA}
+          contribution={inputs.iraContributions}
+        />
       )}
 
-      {/* Spouse IRA Recommendations */}
       {inputs.filingStatus === 'marriedJointly' && spouseIraRecommendations && results.spouseIraDeductionInfo && (
-        <div className="bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
-          <div className="flex items-center gap-2 mb-4 text-slate-400 uppercase text-xs font-bold tracking-wider">
-            <Info className="w-4 h-4" /> Spouse IRA Recommendations
-          </div>
-          
-          <div className="space-y-3">
-            {inputs.spouseIraContributions > 0 && (
-              <div className="mb-3">
-                <p className="text-sm font-semibold text-slate-700 mb-1">Spouse Deductible Amount</p>
-                <p className="text-lg font-bold text-purple-600">
-                  {formatMoney(inputs.isSpouseNonDeductibleIRA ? 0 : results.spouseIraDeductionInfo.deductibleAmount)}
-                </p>
-                {inputs.isSpouseNonDeductibleIRA ? (
-                  <p className="text-xs text-blue-600 mt-1">ℹ Non-deductible contribution (marked by user)</p>
-                ) : (
-                  <>
-                    {results.spouseIraDeductionInfo.isFullyDeductible && (
-                      <p className="text-xs text-green-600 mt-1">✓ Fully deductible</p>
-                    )}
-                    {results.spouseIraDeductionInfo.isPartiallyDeductible && (
-                      <p className="text-xs text-yellow-600 mt-1">⚠ Partially deductible</p>
-                    )}
-                    {results.spouseIraDeductionInfo.isNonDeductible && (
-                      <p className="text-xs text-red-600 mt-1">✗ Not deductible</p>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-            {spouseIraRecommendations.recommendedTrad > 0 && (
-              <div className="bg-purple-50 rounded-xl p-4">
-                <p className="text-xs font-semibold text-purple-700 mb-2">Recommended Contribution Strategy</p>
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-slate-700">Put</span>
-                    <span className="text-sm font-bold text-purple-700">{formatMoney(spouseIraRecommendations.recommendedTrad)}</span>
-                    <span className="text-xs font-semibold text-slate-700">in Traditional IRA</span>
-                  </div>
-                  {spouseIraRecommendations.recommendedRoth > 0 && (
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-slate-700">Put</span>
-                      <span className="text-sm font-bold text-purple-700">{formatMoney(spouseIraRecommendations.recommendedRoth)}</span>
-                      <span className="text-xs font-semibold text-slate-700">in Roth IRA</span>
-                    </div>
-                  )}
-                </div>
-                {results.marginalRate > 0 && !inputs.isSpouseNonDeductibleIRA && (
-                  <div className="mt-3 pt-3 border-t border-purple-200">
-                    <p className="text-xs text-slate-600">
-                      <strong>Tax Savings:</strong> Contributing <strong className="text-purple-700">{formatMoney(spouseIraRecommendations.recommendedTrad)}</strong> to Traditional IRA at your current tax rate of <strong className="text-purple-700">{formatPercentage(results.marginalRate)}</strong> will reduce your tax liability by approximately <strong className="text-purple-700">{formatMoney(spouseIraRecommendations.recommendedTrad * (results.marginalRate / 100))}</strong>.
-                    </p>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Backdoor Roth IRA recommendation for spouse when Traditional is not deductible and Roth is not eligible */}
-            {results.spouseIraDeductionInfo && results.spouseIraDeductionInfo.isNonDeductible && !spouseIraRecommendations.rothEligible && spouseIraRecommendations.globalLimit > 0 && (
-              <div className="bg-blue-50 rounded-xl p-4 mt-4 border border-blue-200">
-                <p className="text-xs font-semibold text-blue-700 mb-2">Consider Backdoor Roth IRA (Spouse)</p>
-                <p className="text-xs text-slate-600 mb-2">
-                  Since Traditional IRA contributions are not deductible and spouse is not eligible for direct Roth IRA contributions, consider a <strong>Backdoor Roth IRA</strong> strategy:
-                </p>
-                <div className="space-y-1 text-xs text-slate-600">
-                  <p>1. Contribute {formatMoney(spouseIraRecommendations.globalLimit)} to a non-deductible Traditional IRA</p>
-                  <p>2. Immediately convert it to a Roth IRA (no tax on conversion since it's already after-tax)</p>
-                  <p>3. Future growth will be tax-free in the Roth IRA</p>
-                </div>
-                <p className="text-xs text-slate-500 mt-2 italic">
-                  Note: This strategy works best if you don't have existing Traditional IRA balances to avoid pro-rata rules.
-                </p>
-              </div>
-            )}
-          </div>
-        </div>
+        <IraGroup
+          title="Spouse IRA"
+          who="your spouse"
+          deduction={results.spouseIraDeductionInfo}
+          rec={spouseIraRecommendations}
+          nonDeductible={inputs.isSpouseNonDeductibleIRA}
+          contribution={inputs.spouseIraContributions}
+        />
       )}
 
-      {/* Savings Tips */}
-      {(results.potentialSavings401k || results.potentialSavingsMax401k || (results.potentialSavingsIRA && results.iraDeductionInfo.deductibleAmount > 0)) && (
-        <div className="bg-white rounded-3xl p-6 shadow-sm border border-slate-100">
-          <div className="flex items-center gap-2 mb-4 text-slate-400 uppercase text-xs font-bold tracking-wider">
-            <TrendingUp className="w-4 h-4" /> Tax Bracket & Savings Tips
-          </div>
-          
-          <div className="space-y-3">
-            {results.potentialSavings401k && (
-              <div className="bg-green-50 rounded-xl p-4">
-                <p className="text-sm font-semibold text-green-700 mb-1">Increase 401(k) by $1,000</p>
-                <p className="text-xs text-slate-600">Save approximately {formatMoney(results.potentialSavings401k.taxSavings)} in taxes</p>
-              </div>
-            )}
-            {results.potentialSavingsMax401k && results.maxAdditional401k > 0 && (
-              <div className="bg-emerald-50 rounded-xl p-4 border border-emerald-200">
-                <p className="text-sm font-semibold text-emerald-700 mb-2">Maximize Your 401(k) Contributions</p>
-                <div className="space-y-1 text-xs text-slate-700">
-                  <p>
-                    <strong>Remaining space:</strong> {formatMoney(results.maxAdditional401k)} of {formatMoney(results.retirementLimit)} limit
-                  </p>
-                  <p>
-                    <strong>Current contribution:</strong> {formatMoney(results.retirementContributions)}
-                  </p>
-                  <p className="pt-2 border-t border-emerald-200">
-                    <strong className="text-emerald-700">Potential tax savings:</strong> Contributing the remaining {formatMoney(results.maxAdditional401k)} could save you approximately <strong className="text-emerald-700">{formatMoney(results.potentialSavingsMax401k.taxSavings)}</strong> in taxes this year.
-                  </p>
-                </div>
-              </div>
-            )}
-            {results.potentialSavingsIRA && results.iraDeductionInfo.deductibleAmount > 0 && (
-              <div className="bg-green-50 rounded-xl p-4">
-                <p className="text-sm font-semibold text-green-700 mb-1">Increase IRA by $1,000</p>
-                <p className="text-xs text-slate-600">Save approximately {formatMoney(results.potentialSavingsIRA.taxSavings)} in taxes</p>
-              </div>
-            )}
-          </div>
-        </div>
+      {tips.length > 0 && (
+        <Group title="Ways to lower your tax" footer="Savings are estimates at your current tax bracket.">
+          {tips.map(t => (
+            <ValueRow key={t.label} label={t.label} detail={t.detail} value={`Save ${formatMoney(t.value)}`} tone="positive" />
+          ))}
+        </Group>
       )}
     </div>
   )
