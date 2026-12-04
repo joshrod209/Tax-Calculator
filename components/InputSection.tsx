@@ -5,6 +5,7 @@ import { useTaxCalculator } from '@/hooks/useTaxCalculator'
 import { getTaxYearData, formatMoney, bracketPosition } from '@/lib/utils'
 import { calculateTraditionalIRADeductible, checkRothIRAEligibility } from '@/lib/ira-calculations'
 import { ageFlags, contributionLimits, isCoveredByPlan, isSpouseCoveredByPlan, type AgeGroup } from '@/lib/limits'
+import { iraCompensation } from '@/lib/tax-calculations'
 import IRAWarningModal from './IRAWarningModal'
 import { STATES, isCaliforniaProvisional, type StateCode } from '@/lib/state-tax'
 import { Group, MoneyRow, SwitchRow, StepperRow, SelectRow, DisclosureRow, Segmented, type SliderStop } from './ui'
@@ -213,6 +214,9 @@ export default function InputSection({ calculator }: InputSectionProps) {
   const schedule1ATotal = values.qualifiedTips + values.qualifiedOvertime + values.carLoanInterest + values.charitableDonations
   const isMFS = inputs.filingStatus === 'marriedSeparately'
   const overtimeMax = isJoint ? yearData.overtimeDeduction.maxJoint : yearData.overtimeDeduction.maxOther
+  // A 401(k) comes out of your own pay, and an IRA needs pay from work: pensions and Social Security don't count
+  const hasOwnWages = values.grossIncome - (isJoint ? values.spouseWages : 0) > 0
+  const hasCompensation = iraCompensation(values) > 0
   const charityMax = isJoint ? yearData.charitableDeduction.joint : yearData.charitableDeduction.other
 
   return (
@@ -238,9 +242,9 @@ export default function InputSection({ calculator }: InputSectionProps) {
           ]}
         />
         <MoneyRow
-          label="Gross income"
-          detail="Per year, before any deductions"
-          help="Your total annual income before any deductions. This is the starting point for the estimate."
+          label="Wages"
+          detail="Pay from work, before any deductions"
+          help={`Salary, hourly pay, tips and bonuses for the year, before anything comes out (W-2 wages${isJoint ? ', both of you together' : ''}). Pensions and Social Security go in their own fields below.`}
           value={inputs.grossIncome}
           onChange={v => updateInput('grossIncome', v)}
         />
@@ -248,13 +252,27 @@ export default function InputSection({ calculator }: InputSectionProps) {
           <MoneyRow
             label="Spouse's share"
             detail="Only affects Social Security tax"
-            help="How much of the income above your spouse earns. Social Security tax stops at a yearly wage cap for each worker, so two earners can pay more of it than one earner with the same total. Leave at $0 if one of you earns it all."
+            help="How much of the wages above your spouse earns. Social Security tax stops at a yearly wage cap for each worker, so two earners can pay more of it than one earner with the same total. Leave at $0 if one of you earns it all."
             value={values.spouseWages}
             max={inputs.grossIncome}
-            capMessage="Capped at your gross income"
+            capMessage="Capped at the wages above"
             onChange={v => updateInput('spouseWages', Math.min(v, inputs.grossIncome))}
           />
         )}
+        <MoneyRow
+          label="Pensions and IRA withdrawals"
+          detail="The taxable amount, per year"
+          help={`Pensions, annuities, and withdrawals from a traditional IRA or 401(k), required minimum distributions included (the taxable amount on Form 1099-R${isJoint ? ', both of you together' : ''}). They're taxed as income but aren't wages: no Social Security or Medicare tax, and they don't count as pay for an IRA. Leave out qualified Roth withdrawals, which aren't taxed. Withdrawals before age 59½ can owe a 10% penalty that isn't included here.`}
+          value={inputs.pensionIncome}
+          onChange={v => updateInput('pensionIncome', v)}
+        />
+        <MoneyRow
+          label="Social Security"
+          detail="Benefits for the year"
+          help={`Total benefits before Medicare premiums come out (box 5 of Form SSA-1099${isJoint ? ', both of you together' : ''}). Up to 85% is taxed federally, depending on your other income. California doesn't tax Social Security.${isMFS ? ' On a separate return this assumes you lived with your spouse at some point in the year. If you lived apart all year, less of it is taxed.' : ''}`}
+          value={inputs.socialSecurityBenefits}
+          onChange={v => updateInput('socialSecurityBenefits', v)}
+        />
       </Group>
 
       <Group
@@ -337,11 +355,11 @@ export default function InputSection({ calculator }: InputSectionProps) {
         )}
         <MoneyRow
           label="401(k) / 403(b)"
-          detail={`Up to ${formatMoney(retirementLimit)}`}
+          detail={hasOwnWages || !results ? `Up to ${formatMoney(retirementLimit)}` : 'Only from your own wages'}
           help="Contributions to a workplace retirement plan. Pre-tax ones lower your taxable income dollar for dollar."
           value={values.retirementContributions}
           max={retirementLimit}
-          slider={{ step: 100, stops: bracketStop(Math.min(values.retirementContributions, limits.retirementPreTax), limits.retirementPreTax) }}
+          slider={{ step: 100, stops: bracketStop(Math.min(values.retirementContributions, limits.retirementPreTax), limits.retirementPreTax, hasOwnWages) }}
           onChange={v => updateInput('retirementContributions', Math.min(v, retirementLimit))}
         />
         {rothThreshold !== null && catchUp > 0 && (
@@ -361,7 +379,7 @@ export default function InputSection({ calculator }: InputSectionProps) {
             help="Each spouse has their own contribution limit."
             value={values.spouseRetirementContributions}
             max={spouseRetirementLimit}
-            slider={{ step: 100, stops: bracketStop(Math.min(values.spouseRetirementContributions, limits.spouseRetirementPreTax), limits.spouseRetirementPreTax) }}
+            slider={{ step: 100, stops: bracketStop(Math.min(values.spouseRetirementContributions, limits.spouseRetirementPreTax), limits.spouseRetirementPreTax, values.spouseWages > 0) }}
             onChange={v => updateInput('spouseRetirementContributions', Math.min(v, spouseRetirementLimit))}
           />
         )}
@@ -377,11 +395,11 @@ export default function InputSection({ calculator }: InputSectionProps) {
         )}
         <MoneyRow
           label="Traditional IRA"
-          detail={`Up to ${formatMoney(iraLimit)}`}
+          detail={hasCompensation || !results ? `Up to ${formatMoney(iraLimit)}` : 'Needs earned income (wages)'}
           help="Whether this is deductible depends on your income (MAGI) and on workplace plan coverage."
           value={values.iraContributions}
           max={iraLimit}
-          slider={{ step: 50, stops: bracketStop(values.iraContributions, iraLimit, !inputs.isNonDeductibleIRA && !!results?.iraDeductionInfo.isFullyDeductible) }}
+          slider={{ step: 50, stops: bracketStop(values.iraContributions, iraLimit, hasCompensation && !inputs.isNonDeductibleIRA && !!results?.iraDeductionInfo.isFullyDeductible) }}
           onFocus={handlePrimaryIRAFocus}
           onChange={v => updateInput('iraContributions', Math.min(v, iraLimit))}
         />
@@ -395,7 +413,7 @@ export default function InputSection({ calculator }: InputSectionProps) {
             help="Each spouse has their own limit and deduction eligibility."
             value={values.spouseIraContributions}
             max={spouseIraLimit}
-            slider={{ step: 50, stops: bracketStop(values.spouseIraContributions, spouseIraLimit, !inputs.isSpouseNonDeductibleIRA && !!results?.spouseIraDeductionInfo?.isFullyDeductible) }}
+            slider={{ step: 50, stops: bracketStop(values.spouseIraContributions, spouseIraLimit, hasCompensation && !inputs.isSpouseNonDeductibleIRA && !!results?.spouseIraDeductionInfo?.isFullyDeductible) }}
             onFocus={handleSpouseIRAFocus}
             onChange={v => updateInput('spouseIraContributions', Math.min(v, spouseIraLimit))}
           />
@@ -512,11 +530,11 @@ export default function InputSection({ calculator }: InputSectionProps) {
           <>
             <MoneyRow
               label="Tips"
-              detail={`Up to ${formatMoney(yearData.tipsDeduction.max)}, part of income above`}
-              help="Tips from a job on the IRS tipped-occupations list, already included in your gross income."
+              detail={`Up to ${formatMoney(yearData.tipsDeduction.max)}, part of wages above`}
+              help="Tips from a job on the IRS tipped-occupations list, already included in your wages."
               value={values.qualifiedTips}
               max={inputs.grossIncome}
-              capMessage="Capped at your gross income"
+              capMessage="Capped at your wages"
               onChange={v => {
                 const tips = Math.min(v, inputs.grossIncome)
                 updateInput('qualifiedTips', tips)
@@ -526,10 +544,10 @@ export default function InputSection({ calculator }: InputSectionProps) {
             <MoneyRow
               label="Overtime premium"
               detail={`Up to ${formatMoney(overtimeMax)}, the extra “half” only`}
-              help="Only the extra half of time-and-a-half pay (the part above your regular rate), already included in your gross income."
+              help="Only the extra half of time-and-a-half pay (the part above your regular rate), already included in your wages."
               value={values.qualifiedOvertime}
               max={Math.max(0, inputs.grossIncome - inputs.qualifiedTips)}
-              capMessage="Capped at your income not already counted as tips"
+              capMessage="Capped at your wages not already counted as tips"
               onChange={v => updateInput('qualifiedOvertime', Math.min(v, inputs.grossIncome - inputs.qualifiedTips))}
             />
             <MoneyRow

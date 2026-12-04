@@ -208,7 +208,7 @@ public func iraCoaching(
     if limit <= 0 {
         return [isSpouse
             ? "There's no earned income left on the return for a spouse IRA after the first IRA."
-            : "IRA contributions need earned income (wages), and none is left after pre-tax deductions."]
+            : "IRA contributions need earned income: wages left after pre-tax deductions. Pensions and Social Security don't count."]
     }
 
     var tips: [String] = []

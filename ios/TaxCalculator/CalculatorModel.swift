@@ -26,6 +26,11 @@ final class CalculatorModel {
     /// Contribution limits for the current ages, HSA coverage, last year's pay and year
     var limits: ContributionLimits { contributionLimits(inputs) }
 
+    /// A 401(k) comes out of your own pay
+    var hasOwnWages: Bool { inputs.grossIncome - (isJoint ? inputs.spouseWages : 0) > 0 }
+    /// An IRA needs pay from work: pensions and Social Security don't count
+    var hasCompensation: Bool { iraCompensation(inputs) > 0 }
+
     /// Where taxable income sits in its bracket, for the bracket meter
     var bracketPositionInfo: BracketPositionInfo? {
         guard let result else { return nil }
@@ -76,7 +81,7 @@ final class CalculatorModel {
     func reset() { inputs = TaxInputs() }
 
     private func recalculate() {
-        guard inputs.grossIncome > 0 else {
+        guard inputs.grossIncome + inputs.pensionIncome + inputs.socialSecurityBenefits > 0 else {
             result = nil
             iraRecommendation = nil
             spouseIRARecommendation = nil

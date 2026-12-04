@@ -29,6 +29,8 @@ const defaults: TaxInputs = {
     filingStatus: 'single',
     grossIncome: 0,
     spouseWages: 0,
+    pensionIncome: 0,
+    socialSecurityBenefits: 0,
     ageGroup: 'under50',
     spouseAgeGroup: 'under50',
     numChildren: 0,

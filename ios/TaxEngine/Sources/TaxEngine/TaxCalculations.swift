@@ -8,6 +8,12 @@ public struct TaxInputs: Codable, Sendable, Equatable {
     public var grossIncome: Double = 0
     /// Joint returns: the part of grossIncome your spouse earns (each worker has their own Social Security wage base)
     public var spouseWages: Double = 0
+    /// Taxable pensions, annuities and traditional IRA/401(k) withdrawals (both spouses on a joint
+    /// return). Taxed as income, but not wages: no payroll tax or SDI, and not compensation for an
+    /// IRA or earned income for the child credit.
+    public var pensionIncome: Double = 0
+    /// Social Security benefits for the year, SSA-1099 box 5 (both spouses on a joint return)
+    public var socialSecurityBenefits: Double = 0
     /// Age on December 31 of the tax year
     public var ageGroup: AgeGroup = .under50
     /// Spouse's age on December 31; joint returns only
@@ -58,7 +64,7 @@ public struct TaxInputs: Codable, Sendable, Equatable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case year, filingStatus, grossIncome, spouseWages, ageGroup, spouseAgeGroup,
+        case year, filingStatus, grossIncome, spouseWages, pensionIncome, socialSecurityBenefits, ageGroup, spouseAgeGroup,
              numChildren, numOtherDependents, retirementContributions, spouseRetirementContributions,
              isHighEarnerLastYear, isSpouseHighEarnerLastYear,
              iraContributions, spouseIraContributions, isNonDeductibleIRA, isSpouseNonDeductibleIRA,
@@ -78,6 +84,8 @@ public struct TaxInputs: Codable, Sendable, Equatable {
         filingStatus = try v(.filingStatus, filingStatus)
         grossIncome = try v(.grossIncome, grossIncome)
         spouseWages = try v(.spouseWages, spouseWages)
+        pensionIncome = try v(.pensionIncome, pensionIncome)
+        socialSecurityBenefits = try v(.socialSecurityBenefits, socialSecurityBenefits)
         ageGroup = try v(.ageGroup, ageGroup)
         spouseAgeGroup = try v(.spouseAgeGroup, spouseAgeGroup)
         numChildren = try v(.numChildren, numChildren)
@@ -123,6 +131,7 @@ public struct PotentialSavings: Codable, Sendable, Equatable {
 struct TaxCore {
     var magi: Double
     var agi: Double
+    var taxableSocialSecurity: Double
     var iraDeduction: Double
     var iraDeductionInfo: IRADeductionInfo
     var spouseIraDeductionInfo: IRADeductionInfo?
@@ -146,6 +155,8 @@ struct TaxCore {
 public struct TaxCalculationResult: Codable, Sendable, Equatable {
     public let magi: Double
     public let agi: Double
+    /// The part of Social Security benefits in AGI (up to 85%)
+    public let taxableSocialSecurity: Double
     /// Traditional IRA deduction actually taken (you + spouse)
     public let iraDeduction: Double
     public let iraDeductionInfo: IRADeductionInfo
@@ -169,7 +180,12 @@ public struct TaxCalculationResult: Codable, Sendable, Equatable {
     public let netIncomeTax: Double
     public let marginalRate: Double
 
+    /// Wages
     public let grossIncome: Double
+    public let pensionIncome: Double
+    public let socialSecurityBenefits: Double
+    /// Wages, pensions and all Social Security benefits, taxable or not
+    public let totalIncome: Double
     public let retirementContributions: Double
     public let spouseRetirementContributions: Double
     public let iraContributions: Double
@@ -185,7 +201,7 @@ public struct TaxCalculationResult: Codable, Sendable, Equatable {
     public let rothCatchUpContributions: Double
     /// Cash set aside from pay: retirement, IRA, HSA, premiums, FSA
     public let totalContributions: Double
-    /// Income tax rate after all credits, as % of gross income
+    /// Income tax rate after all credits, as % of total income
     public let effectiveRate: Double
     /// Wages subject to payroll tax: gross minus cafeteria-plan items (HSA, premiums, FSA); 401(k) is still taxed
     public let payrollWages: Double
@@ -198,7 +214,7 @@ public struct TaxCalculationResult: Codable, Sendable, Equatable {
     public let stateIncomeTax: Double
     /// State payroll tax withheld from wages (California SDI)
     public let statePayrollTax: Double
-    /// Gross income − federal and state income tax − payroll taxes − money set aside (retirement, IRA, HSA, premiums, FSA)
+    /// Total income − federal and state income tax − payroll taxes − money set aside (retirement, IRA, HSA, premiums, FSA)
     public let takeHomePay: Double
     public let bracketInfo: BracketInfo
     public let year: TaxYear
@@ -220,6 +236,24 @@ private func phaseOutFraction(_ income: Double, _ start: Double, _ end: Double) 
     return (end - income) / (end - start)
 }
 
+/// The part of Social Security benefits that's taxable (IRC §86, the Form 1040 Social Security
+/// Benefits Worksheet). `otherIncome` is income other than the benefits less adjustments, not
+/// counting the student loan interest deduction. Up to 50% of benefits is taxed once half the
+/// benefits plus other income passes $25,000 ($32,000 joint), and up to 85% past $34,000 ($44,000
+/// joint). These amounts aren't indexed. Married filing separately assumes the couple lived
+/// together at some point in the year, which leaves no base amount.
+public func taxableSocialSecurity(_ benefits: Double, otherIncome: Double, filingStatus: FilingStatus) -> Double {
+    if benefits <= 0 { return 0 }
+    let separate = filingStatus == .marriedSeparately
+    let isJoint = filingStatus == .marriedJointly
+    let base: Double = separate ? 0 : isJoint ? 32000 : 25000
+    let tier: Double = separate ? 0 : isJoint ? 12000 : 9000
+    let half = benefits / 2
+    let over = max(0, half + otherIncome - base)
+    let atHalf = min(half, min(over, tier) / 2)
+    return min(atHalf + 0.85 * max(0, over - tier), 0.85 * benefits)
+}
+
 func computeTax(_ inputs: TaxInputs) -> TaxCore {
     let status = inputs.filingStatus
     let year = inputs.year
@@ -230,19 +264,21 @@ func computeTax(_ inputs: TaxInputs) -> TaxCore {
     // Catch-ups that have to be Roth don't lower taxable income
     let retirement = retirementSplit(inputs)
     let educatorExpenses = totalEducatorExpenses(inputs)
+    let benefits = inputs.socialSecurityBenefits
 
-    let magi = calculateMAGI(
-        grossIncome: inputs.grossIncome,
-        retirementContributions: retirement.preTax + retirement.spousePreTax,
-        hsaContributions: inputs.hsaContributions,
-        healthInsurancePremiums: inputs.healthInsurancePremiums,
-        fsaContributions: totalFsa(inputs),
-        educatorExpenses: educatorExpenses
-    )
+    // Wages after pre-tax payroll deductions: the compensation IRA contributions are limited to,
+    // and the earned income for the refundable child credit. Pensions are neither.
+    let wages = taxableWages(inputs, retirement)
+    // Income other than Social Security, before the IRA and student loan deductions
+    let incomeBeforeBenefits = wages + inputs.pensionIncome - educatorExpenses
 
-    // IRA contributions are limited to taxable compensation (wages after pre-tax
-    // payroll deductions); on a joint return the couple shares it
-    let compensation = iraCompensation(inputs, magi: magi)
+    // MAGI for IRA deductibility / Roth: before the IRA and student loan deductions, with Social
+    // Security taxed as if there were no IRA deduction (Pub 590-A, Appendix B)
+    let magi = max(0, incomeBeforeBenefits +
+        taxableSocialSecurity(benefits, otherIncome: incomeBeforeBenefits, filingStatus: status))
+
+    // IRA contributions are limited to taxable compensation; on a joint return the couple shares it
+    let compensation = wages
     let yourIraBasis = min(inputs.iraContributions, compensation)
     let spouseIraBasis = min(inputs.spouseIraContributions, max(0, compensation - inputs.iraContributions))
 
@@ -276,16 +312,22 @@ func computeTax(_ inputs: TaxInputs) -> TaxCore {
     let spouseIraDeduction = inputs.isSpouseNonDeductibleIRA ? 0 : (spouseIraDeductionInfo?.deductibleAmount ?? 0)
     let iraDeduction = yourIraDeduction + spouseIraDeduction
 
-    // Student loan interest: capped, phased out on MAGI after the IRA deduction, not allowed for MFS
+    // The IRA deduction lowers the income that decides how much Social Security is taxed; the
+    // student loan deduction doesn't (worksheet line 6)
+    let taxableBenefits = taxableSocialSecurity(benefits, otherIncome: incomeBeforeBenefits - iraDeduction,
+                                                filingStatus: status)
+    let agiBeforeStudentLoan = incomeBeforeBenefits + taxableBenefits - iraDeduction
+
+    // Student loan interest: capped, phased out on AGI before this deduction, not allowed for MFS
     var studentLoanDeduction = 0.0
     if status != .marriedSeparately && inputs.studentLoanInterest > 0 {
         let range = isJoint ? data.studentLoanPhaseOut.joint : data.studentLoanPhaseOut.other
         let capped = min(inputs.studentLoanInterest, data.studentLoanInterestLimit)
-        let fraction = phaseOutFraction(magi - iraDeduction, range.phaseOutStart, range.phaseOutEnd)
+        let fraction = phaseOutFraction(agiBeforeStudentLoan, range.phaseOutStart, range.phaseOutEnd)
         studentLoanDeduction = (capped * fraction * 100).rounded() / 100
     }
 
-    let agi = max(0, magi - iraDeduction - studentLoanDeduction)
+    let agi = max(0, agiBeforeStudentLoan - studentLoanDeduction)
 
     let standardDeduction = calculateStandardDeduction(
         filingStatus: status,
@@ -345,7 +387,7 @@ func computeTax(_ inputs: TaxInputs) -> TaxCore {
     // cafeteria-plan deductions). The 3+ children alternative needs the Earned Income
     // Credit, which isn't modeled, so only the 15% method is used.
     let refundable = data.refundableChildCredit
-    let earnedIncome = magi + educatorExpenses
+    let earnedIncome = wages
     let refundableChildCredit = max(0, min(
         allowedCredit - dependentCredit,
         Double(max(0, inputs.numChildren)) * refundable.maxPerChild,
@@ -356,6 +398,7 @@ func computeTax(_ inputs: TaxInputs) -> TaxCore {
     return TaxCore(
         magi: magi,
         agi: agi,
+        taxableSocialSecurity: taxableBenefits,
         iraDeduction: iraDeduction,
         iraDeductionInfo: iraDeductionInfo,
         spouseIraDeductionInfo: spouseIraDeductionInfo,
@@ -418,9 +461,16 @@ private func totalEducatorExpenses(_ inputs: TaxInputs) -> Double {
     inputs.educatorExpenses + (inputs.filingStatus == .marriedJointly ? inputs.spouseEducatorExpenses : 0)
 }
 
+/// Wages less pre-tax 401(k) and cafeteria-plan items (W-2 box 1). Same subtraction order as the TS version.
+private func taxableWages(_ inputs: TaxInputs, _ retirement: RetirementSplit) -> Double {
+    max(0, inputs.grossIncome - (retirement.preTax + retirement.spousePreTax) - inputs.hsaContributions -
+        inputs.healthInsurancePremiums - totalFsa(inputs))
+}
+
 /// Federal plus state income tax for a set of inputs
 private func totalIncomeTax(_ inputs: TaxInputs, _ core: TaxCore) -> Double {
-    let state = calculateStateTax(inputs, federalAgi: core.agi, payrollWages: calculatePayrollTax(inputs).payrollWages)
+    let state = calculateStateTax(inputs, federalAgi: core.agi, payrollWages: calculatePayrollTax(inputs).payrollWages,
+                                  taxableSocialSecurity: core.taxableSocialSecurity)
     return core.netIncomeTax + (state?.incomeTax ?? 0)
 }
 
@@ -485,17 +535,22 @@ public func calculateTax(_ inputs: TaxInputs) -> TaxCalculationResult {
     let spouseIraLimit = limits.spouseIra
 
     let payroll = calculatePayrollTax(inputs)
-    let stateTax = calculateStateTax(inputs, federalAgi: core.agi, payrollWages: payroll.payrollWages)
+    let stateTax = calculateStateTax(inputs, federalAgi: core.agi, payrollWages: payroll.payrollWages,
+                                     taxableSocialSecurity: core.taxableSocialSecurity)
     let stateIncomeTax = stateTax?.incomeTax ?? 0
     let statePayrollTax = stateTax?.disabilityInsurance ?? 0
+    let totalIncome = inputs.grossIncome + inputs.pensionIncome + inputs.socialSecurityBenefits
 
-    let maxAdditional401k = max(0, retirementLimit - inputs.retirementContributions)
+    // A 401(k) comes out of your own pay
+    let yourWages = inputs.grossIncome - (isJoint ? inputs.spouseWages : 0)
+    let maxAdditional401k = yourWages > 0 ? max(0, retirementLimit - inputs.retirementContributions) : 0
     let maxAdditionalIRA = max(0, iraLimit - inputs.iraContributions)
     let maxAdditionalSpouseIRA = isJoint ? max(0, spouseIraLimit - spouseIraContributions) : 0
 
     return TaxCalculationResult(
         magi: core.magi,
         agi: core.agi,
+        taxableSocialSecurity: core.taxableSocialSecurity,
         iraDeduction: core.iraDeduction,
         iraDeductionInfo: core.iraDeductionInfo,
         spouseIraDeductionInfo: core.spouseIraDeductionInfo,
@@ -514,6 +569,9 @@ public func calculateTax(_ inputs: TaxInputs) -> TaxCalculationResult {
         netIncomeTax: core.netIncomeTax,
         marginalRate: core.marginalRate,
         grossIncome: inputs.grossIncome,
+        pensionIncome: inputs.pensionIncome,
+        socialSecurityBenefits: inputs.socialSecurityBenefits,
+        totalIncome: totalIncome,
         retirementContributions: inputs.retirementContributions,
         spouseRetirementContributions: spouseRetirementContributions,
         iraContributions: inputs.iraContributions,
@@ -526,7 +584,7 @@ public func calculateTax(_ inputs: TaxInputs) -> TaxCalculationResult {
         totalDeductions: totalDeductions,
         rothCatchUpContributions: retirement.roth,
         totalContributions: totalContributions,
-        effectiveRate: inputs.grossIncome > 0 ? (core.netIncomeTax / inputs.grossIncome) * 100 : 0,
+        effectiveRate: totalIncome > 0 ? (core.netIncomeTax / totalIncome) * 100 : 0,
         payrollWages: payroll.payrollWages,
         socialSecurityTax: payroll.socialSecurityTax,
         medicareTax: payroll.medicareTax,
@@ -534,7 +592,7 @@ public func calculateTax(_ inputs: TaxInputs) -> TaxCalculationResult {
         stateTax: stateTax,
         stateIncomeTax: stateIncomeTax,
         statePayrollTax: statePayrollTax,
-        takeHomePay: inputs.grossIncome - core.netIncomeTax - payroll.payrollTax - totalContributions -
+        takeHomePay: totalIncome - core.netIncomeTax - payroll.payrollTax - totalContributions -
             stateIncomeTax - statePayrollTax,
         bracketInfo: getBracketInfo(core.bracket),
         year: inputs.year,
@@ -562,12 +620,13 @@ public struct IRARecommendation: Sendable, Equatable {
     public let estimatedTaxSavings: Double
 }
 
-/// The web hook's Traditional/Roth recommendation, for you or (on a joint return) your spouse.
-/// Taxable compensation for IRA purposes: gross wages less pre-tax payroll deductions.
-public func iraCompensation(_ inputs: TaxInputs, magi: Double) -> Double {
-    max(0, magi + totalEducatorExpenses(inputs))
+/// Taxable compensation for IRA purposes: wages less pre-tax payroll deductions. Pensions and
+/// Social Security don't count.
+public func iraCompensation(_ inputs: TaxInputs) -> Double {
+    taxableWages(inputs, retirementSplit(inputs))
 }
 
+/// The web hook's Traditional/Roth recommendation, for you or (on a joint return) your spouse.
 public func calculateIRARecommendation(
     inputs: TaxInputs,
     result: TaxCalculationResult,
@@ -576,7 +635,7 @@ public func calculateIRARecommendation(
     if forSpouse && inputs.filingStatus != .marriedJointly { return nil }
 
     // Spousal IRA: the couple's compensation, less what your own IRA can use
-    var compensation = iraCompensation(inputs, magi: result.magi)
+    var compensation = iraCompensation(inputs)
     if forSpouse {
         let yours = calculateIRARecommendation(inputs: inputs, result: result)?.recommendations.globalLimit ?? 0
         compensation = max(0, compensation - max(yours, inputs.iraContributions))

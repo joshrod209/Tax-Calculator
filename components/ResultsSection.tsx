@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useTaxCalculator } from '@/hooks/useTaxCalculator'
 import { formatMoney, formatPercentage, calculateTaxBracketBreakdown, bracketPosition, type BracketPosition } from '@/lib/utils'
-import { isCaliforniaProvisional, californiaBracketBreakdown } from '@/lib/state-tax'
+import { CALIFORNIA_DATA, isCaliforniaProvisional, californiaBracketBreakdown } from '@/lib/state-tax'
 import { iraCoaching } from '@/lib/ira-calculations'
 import type { TaxYear } from '@/lib/data'
 import { Group, ValueRow, DisclosureRow, RollingNumber, ChangeBadge, useChangeBurst } from './ui'
@@ -37,18 +37,24 @@ function IraGroup({
   // The deduction only means something once there's an amount; "$0, fully deductible"
   // before anything is entered reads as a contradiction (matches the iPhone app)
   const showDeduction = contribution > 0
-  const eligibility = deduction.isNonDeductible
-    ? "A Traditional IRA isn't deductible at your income"
-    : deduction.isPartiallyDeductible
-      ? 'A Traditional IRA is partly deductible at your income'
-      : `You can deduct up to ${formatMoney(deduction.maxContribution)} in a Traditional IRA`
+  // No pay from work to contribute from (pensions and Social Security don't count)
+  const noCompensation = rec.globalLimit <= 0
+  const eligibility = noCompensation
+    ? 'No IRA room without earned income'
+    : deduction.isNonDeductible
+      ? "A Traditional IRA isn't deductible at your income"
+      : deduction.isPartiallyDeductible
+        ? 'A Traditional IRA is partly deductible at your income'
+        : `You can deduct up to ${formatMoney(deduction.maxContribution)} in a Traditional IRA`
   const status = nonDeductible
     ? { text: 'Marked non-deductible', tone: 'text-secondary' }
-    : deduction.isFullyDeductible
-      ? { text: 'Fully deductible', tone: 'text-positive' }
-      : deduction.isPartiallyDeductible
-        ? { text: 'Partly deductible at this income', tone: 'text-warning' }
-        : { text: 'Not deductible at this income', tone: 'text-negative' }
+    : noCompensation
+      ? { text: 'Needs earned income', tone: 'text-secondary' }
+      : deduction.isFullyDeductible
+        ? { text: 'Fully deductible', tone: 'text-positive' }
+        : deduction.isPartiallyDeductible
+          ? { text: 'Partly deductible at this income', tone: 'text-warning' }
+          : { text: 'Not deductible at this income', tone: 'text-negative' }
 
   const showBackdoor = deduction.isNonDeductible && !rec.rothEligible && rec.globalLimit > 0
   // Once a contribution is marked non-deductible (a backdoor Roth), the deduction coaching no longer applies
@@ -70,7 +76,7 @@ function IraGroup({
       {!showDeduction && who === 'you' && (
         <ValueRow
           label={eligibility}
-          detail="Enter a Traditional IRA amount to see your deduction."
+          detail={noCompensation ? undefined : 'Enter a Traditional IRA amount to see your deduction.'}
           value={null}
           emphasis
         />
@@ -158,6 +164,16 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
   // "22%" for whole rates, "9.3%" for California's decimal ones
   const rateLabel = (rate: number) => `${+(rate * 100).toFixed(1)}%`
   const hasAdditionalMedicare = results.medicareTax > results.payrollWages * 0.0145 + 0.005
+  const benefits = results.socialSecurityBenefits
+  const benefitShare = benefits > 0 ? results.taxableSocialSecurity / benefits : 0
+  const benefitDetail = results.taxableSocialSecurity <= 0
+    ? `None of ${formatMoney(benefits)} is taxed at this income`
+    : `${Math.round(benefitShare * 100)}% of ${formatMoney(benefits)} in benefits${benefitShare >= 0.85 - 1e-9 ? ', the most that’s taxed' : ''}`
+  const hasNonWageIncome = results.pensionIncome > 0 || benefits > 0
+  const caFooter = ca && [
+    isCaliforniaProvisional(inputs.year) && `Uses the latest published brackets until California releases ${inputs.year} figures.`,
+    results.taxableSocialSecurity > 0 && `California doesn’t tax Social Security, so the ${formatMoney(results.taxableSocialSecurity)} taxed federally is left out.`,
+  ].filter(Boolean).join(' ')
   const tips = [
     results.potentialSavings401k && hasSavings(results.potentialSavings401k) && {
       label: `Add ${formatMoney(results.potentialSavings401k.additional401k)} to your 401(k)`,
@@ -208,7 +224,11 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
 
       {/* Breakdown */}
       <Group title="How it adds up">
-        <ValueRow label="Gross income" value={formatMoney(results.grossIncome)} />
+        {(results.grossIncome > 0 || !hasNonWageIncome) && <ValueRow label="Wages" value={formatMoney(results.grossIncome)} />}
+        {results.pensionIncome > 0 && <ValueRow label="Pensions and IRA withdrawals" value={formatMoney(results.pensionIncome)} />}
+        {benefits > 0 && (
+          <ValueRow label="Social Security, taxable part" detail={benefitDetail} value={formatMoney(results.taxableSocialSecurity)} />
+        )}
         <ValueRow
           label="Pre-tax deductions"
           detail={results.rothCatchUpContributions > 0
@@ -252,17 +272,17 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
         ))}
       </Group>
 
-      <Group title="Payroll taxes">
+      <Group
+        title="Payroll taxes"
+        footer={hasNonWageIncome ? 'Only wages owe payroll tax. Pensions and Social Security don’t.' : undefined}
+      >
         <ValueRow label="Social Security" detail="6.2% up to the yearly wage cap" value={formatMoney(results.socialSecurityTax)} />
         <ValueRow label="Medicare" detail={hasAdditionalMedicare ? '1.45% + 0.9% on high wages' : '1.45%'} value={formatMoney(results.medicareTax)} />
         <ValueRow label="Total payroll tax" value={formatMoney(results.payrollTax)} emphasis />
       </Group>
 
       {ca && (
-        <Group
-          title="California"
-          footer={isCaliforniaProvisional(inputs.year) ? `Uses the latest published brackets until California releases ${inputs.year} figures.` : undefined}
-        >
+        <Group title="California" footer={caFooter || undefined}>
           <ValueRow label="California taxable income" value={formatMoney(ca.taxableIncome)} />
           <ValueRow label="Tax before credits" detail={`Top bracket ${formatPercentage(ca.marginalRate)}`} value={formatMoney(ca.taxBeforeCredits)} />
           {ca.exemptionCredits > 0 && <ValueRow label="Exemption credits" value={minus(ca.exemptionCredits)} tone="positive" />}
@@ -271,7 +291,9 @@ export default function ResultsSection({ calculator }: ResultsSectionProps) {
           <ValueRow label="California income tax" value={formatMoney(results.stateIncomeTax)} emphasis />
           <ValueRow
             label="State disability insurance"
-            detail={`SDI, ${formatPercentage(results.statePayrollTax / Math.max(1, results.payrollWages) * 100)} of wages`}
+            detail={results.payrollWages > 0
+              ? `SDI, ${formatPercentage(CALIFORNIA_DATA[inputs.year].sdiRate * 100)} of wages`
+              : 'SDI is only on wages'}
             value={formatMoney(results.statePayrollTax)}
           />
           {caBreakdown.length > 0 && (

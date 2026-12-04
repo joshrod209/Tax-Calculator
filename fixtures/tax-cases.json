@@ -683,6 +683,204 @@
         "payrollWages": 396600,
         "socialSecurityTax": 20739
       }
+    },
+    {
+      "name": "2026 retiree: a pension and Social Security aren't wages (no payroll tax or SDI), and California doesn't tax Social Security",
+      "inputs": {
+        "ageGroup": "65plus",
+        "pensionIncome": 30000,
+        "socialSecurityBenefits": 30000,
+        "state": "CA"
+      },
+      "expected": {
+        "taxableSocialSecurity": 13850,
+        "agi": 43850,
+        "standardDeduction": 18150,
+        "seniorDeduction": 6000,
+        "taxableIncome": 19700,
+        "taxObligation": 2116,
+        "payrollTax": 0,
+        "statePayrollTax": 0,
+        "stateTax.stateAgi": 30000,
+        "stateIncomeTax": 51,
+        "totalIncome": 60000,
+        "takeHomePay": 57833,
+        "effectiveRate": 3.5267,
+        "maxAdditional401k": 0
+      }
+    },
+    {
+      "name": "2026 Social Security alone: none is taxed while half of it stays under $25,000",
+      "inputs": {
+        "ageGroup": "65plus",
+        "socialSecurityBenefits": 48000
+      },
+      "expected": {
+        "taxableSocialSecurity": 0,
+        "agi": 0,
+        "taxObligation": 0,
+        "takeHomePay": 48000
+      }
+    },
+    {
+      "name": "2026 joint retirees between $32,000 and $44,000: half the excess is taxed",
+      "inputs": {
+        "filingStatus": "marriedJointly",
+        "ageGroup": "65plus",
+        "spouseAgeGroup": "65plus",
+        "pensionIncome": 20000,
+        "socialSecurityBenefits": 40000
+      },
+      "expected": {
+        "taxableSocialSecurity": 4000,
+        "agi": 24000,
+        "standardDeduction": 35500,
+        "taxableIncome": 0,
+        "taxObligation": 0
+      }
+    },
+    {
+      "name": "2026 Social Security is taxed at most 85%",
+      "inputs": {
+        "ageGroup": "65plus",
+        "pensionIncome": 100000,
+        "socialSecurityBenefits": 40000
+      },
+      "expected": {
+        "taxableSocialSecurity": 34000,
+        "agi": 134000,
+        "seniorDeduction": 2460,
+        "taxableIncome": 113390,
+        "taxObligation": 19811.6
+      }
+    },
+    {
+      "name": "2026 working retiree: payroll tax on the wages only, Social Security taxed on top",
+      "inputs": {
+        "ageGroup": "65plus",
+        "grossIncome": 50000,
+        "socialSecurityBenefits": 20000
+      },
+      "expected": {
+        "taxableSocialSecurity": 17000,
+        "agi": 67000,
+        "taxableIncome": 42850,
+        "taxObligation": 4894,
+        "payrollTax": 3825,
+        "maxAdditional401k": 32500
+      }
+    },
+    {
+      "name": "2026 married filing separately: no base amount, so 85% of provisional income is taxed",
+      "inputs": {
+        "filingStatus": "marriedSeparately",
+        "ageGroup": "65plus",
+        "pensionIncome": 5000,
+        "socialSecurityBenefits": 20000
+      },
+      "expected": {
+        "taxableSocialSecurity": 12750,
+        "agi": 17750,
+        "standardDeduction": 17750,
+        "seniorDeduction": 0,
+        "taxableIncome": 0
+      }
+    },
+    {
+      "name": "2026 IRA deduction: MAGI counts Social Security figured before the deduction, the return counts it after (Pub 590-A Appendix B)",
+      "inputs": {
+        "ageGroup": "64",
+        "grossIncome": 50000,
+        "socialSecurityBenefits": 48000,
+        "isCoveredByEmployerPlan": true,
+        "iraContributions": 8600
+      },
+      "expected": {
+        "magi": 88500,
+        "iraDeduction": 2150,
+        "taxableSocialSecurity": 36672.5,
+        "agi": 84522.5
+      }
+    },
+    {
+      "name": "2026 student loan interest phases out on AGI with Social Security, which is figured without that deduction",
+      "inputs": {
+        "ageGroup": "64",
+        "grossIncome": 48000,
+        "socialSecurityBenefits": 52000,
+        "studentLoanInterest": 2500
+      },
+      "expected": {
+        "taxableSocialSecurity": 38500,
+        "studentLoanDeduction": 2250,
+        "agi": 84250
+      }
+    },
+    {
+      "name": "2026 a pension isn't earned income for the refundable child credit",
+      "inputs": {
+        "filingStatus": "headOfHousehold",
+        "numChildren": 1,
+        "pensionIncome": 30000
+      },
+      "expected": {
+        "taxableIncome": 5850,
+        "taxBeforeCredits": 585,
+        "dependentCredit": 585,
+        "refundableChildCredit": 0,
+        "netIncomeTax": 0,
+        "payrollTax": 0
+      }
+    },
+    {
+      "name": "2026 a pension isn't compensation for an IRA, and leaves no 401(k) room",
+      "inputs": {
+        "ageGroup": "65plus",
+        "pensionIncome": 50000,
+        "iraContributions": 8600
+      },
+      "expected": {
+        "iraDeduction": 0,
+        "agi": 50000,
+        "maxAdditional401k": 0
+      }
+    },
+    {
+      "name": "2026 joint: only your spouse works, so there's no 401(k) room for you",
+      "inputs": {
+        "filingStatus": "marriedJointly",
+        "grossIncome": 80000,
+        "spouseWages": 80000,
+        "ageGroup": "65plus",
+        "socialSecurityBenefits": 30000
+      },
+      "expected": {
+        "taxableSocialSecurity": 25500,
+        "agi": 105500,
+        "payrollTax": 6120,
+        "maxAdditional401k": 0
+      }
+    },
+    {
+      "name": "2026 California: the renter's credit tests California AGI, which leaves out Social Security",
+      "inputs": {
+        "filingStatus": "marriedJointly",
+        "ageGroup": "65plus",
+        "spouseAgeGroup": "65plus",
+        "pensionIncome": 100000,
+        "socialSecurityBenefits": 50000,
+        "state": "CA",
+        "isRenter": true
+      },
+      "expected": {
+        "taxableSocialSecurity": 42500,
+        "agi": 142500,
+        "taxObligation": 10904,
+        "stateTax.stateAgi": 100000,
+        "stateTax.exemptionCredits": 632,
+        "stateTax.rentersCredit": 120,
+        "stateIncomeTax": 1510
+      }
     }
   ],
   "limitCases": [
@@ -1004,6 +1202,17 @@
       },
       "expected": {
         "isRenter": false
+      }
+    },
+    {
+      "name": "pension and Social Security can't be negative",
+      "inputs": {
+        "pensionIncome": -5000,
+        "socialSecurityBenefits": -100
+      },
+      "expected": {
+        "pensionIncome": 0,
+        "socialSecurityBenefits": 0
       }
     }
   ],

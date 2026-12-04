@@ -34,6 +34,8 @@ const defaultInputs: TaxCalculatorInputs = {
     filingStatus: '',
     grossIncome: 0,
     spouseWages: 0,
+    pensionIncome: 0,
+    socialSecurityBenefits: 0,
     ageGroup: 'under50',
     spouseAgeGroup: 'under50',
     numChildren: 0,
@@ -78,7 +80,7 @@ export function useTaxCalculator() {
     );
 
     const taxInputs = useMemo<TaxInputs | null>(() => {
-        if (!inputs.filingStatus || values.grossIncome === 0) return null;
+        if (!inputs.filingStatus || values.grossIncome + values.pensionIncome + values.socialSecurityBenefits === 0) return null;
         return values;
     }, [inputs.filingStatus, values]);
 
@@ -103,7 +105,7 @@ export function useTaxCalculator() {
             taxInputs.year,
             ageFlags(taxInputs.ageGroup).isAge50Plus,
             taxInputs.iraContributions,
-            iraCompensation(taxInputs, results.magi)
+            iraCompensation(taxInputs)
         );
         const savings = estimateTaxSavings({ ...taxInputs, iraContributions: 0 }, 0, rec.recommendedTrad);
         return { ...rec, estimatedTaxSavings: savings.taxSavings };
@@ -114,7 +116,7 @@ export function useTaxCalculator() {
 
         // Spousal IRA: the couple's compensation, less what your own IRA plan uses
         const yours = iraRecommendations?.globalLimit ?? 0;
-        const spouseCompensation = Math.max(0, iraCompensation(taxInputs, results.magi) - Math.max(yours, taxInputs.iraContributions));
+        const spouseCompensation = Math.max(0, iraCompensation(taxInputs) - Math.max(yours, taxInputs.iraContributions));
 
         const rec = calculateIRAContributionRecommendations(
             results.magi,

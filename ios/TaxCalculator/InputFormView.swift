@@ -38,7 +38,12 @@ struct InputFormView: View {
                     Toggle("I Rent My Home (Renter's Credit)", isOn: $model.inputs.isRenter)
                 }
 
-                CurrencyField(title: "Gross Annual Income", value: $model.inputs.grossIncome, accessibilityID: "grossIncome")
+                CurrencyField(
+                    title: "Annual Wages",
+                    value: $model.inputs.grossIncome,
+                    caption: model.isJoint ? "Pay from work for both of you, before deductions" : "Pay from work, before deductions",
+                    accessibilityID: "grossIncome"
+                )
 
                 GlowMenuPicker(
                     title: "Age on Dec 31",
@@ -60,9 +65,9 @@ struct InputFormView: View {
             if model.isJoint {
                 Section {
                     CurrencyField(
-                        title: "Spouse's Share of Income",
+                        title: "Spouse's Share of Wages",
                         value: $model.inputs.spouseWages,
-                        caption: "Part of the gross income your spouse earns",
+                        caption: "Part of the wages your spouse earns",
                         accessibilityID: "spouseWages"
                     )
                     GlowMenuPicker(
@@ -79,6 +84,27 @@ struct InputFormView: View {
                 .listRowBackground(Color.glowCell)
                 .listRowSeparatorTint(Color.glowLine)
             }
+
+            Section {
+                CurrencyField(
+                    title: "Pensions & IRA Withdrawals",
+                    value: $model.inputs.pensionIncome,
+                    caption: "Taxable amount, Form 1099-R",
+                    accessibilityID: "pensionIncome"
+                )
+                CurrencyField(
+                    title: "Social Security",
+                    value: $model.inputs.socialSecurityBenefits,
+                    caption: "Benefits for the year, Form SSA-1099 box 5",
+                    accessibilityID: "socialSecurityBenefits"
+                )
+            } header: {
+                GlowSectionHeader("Retirement Income")
+            } footer: {
+                Text(retirementIncomeFooter(model.inputs.filingStatus))
+            }
+            .listRowBackground(Color.glowCell)
+            .listRowSeparatorTint(Color.glowLine)
 
             Section {
                 CountStepper(title: "Children Under 17", value: $model.inputs.numChildren)
@@ -131,7 +157,9 @@ struct InputFormView: View {
                     CurrencyField(
                         title: "401(k) / 403(b)",
                         value: $model.inputs.retirementContributions,
-                        caption: "\(String(year.rawValue)) limit \(formatMoney(limits.retirement))",
+                        caption: model.hasOwnWages || model.result == nil
+                            ? "\(String(year.rawValue)) limit \(formatMoney(limits.retirement))"
+                            : "Only from your own wages",
                         accessibilityID: "retirementContributions",
                         limit: limits.retirement
                     )
@@ -143,7 +171,8 @@ struct InputFormView: View {
                         step: 100,
                         stops: model.bracketStops(
                             current: min(model.inputs.retirementContributions, limits.retirementPreTax),
-                            limit: limits.retirementPreTax
+                            limit: limits.retirementPreTax,
+                            eligible: model.hasOwnWages
                         )
                     )
                 }
@@ -174,7 +203,8 @@ struct InputFormView: View {
                             step: 100,
                             stops: model.bracketStops(
                                 current: min(model.inputs.spouseRetirementContributions, limits.spouseRetirementPreTax),
-                                limit: limits.spouseRetirementPreTax
+                                limit: limits.spouseRetirementPreTax,
+                                eligible: model.inputs.spouseWages > 0
                             )
                         )
                     }
@@ -204,7 +234,9 @@ struct InputFormView: View {
                     CurrencyField(
                         title: "Your Traditional IRA",
                         value: $model.inputs.iraContributions,
-                        caption: "Limit \(formatMoney(model.limits.ira))",
+                        caption: model.hasCompensation || model.result == nil
+                            ? "Limit \(formatMoney(model.limits.ira))"
+                            : "Needs earned income (wages)",
                         accessibilityID: "iraContributions",
                         limit: model.limits.ira
                     )
@@ -215,7 +247,8 @@ struct InputFormView: View {
                         step: 50,
                         stops: model.bracketStops(
                             current: model.inputs.iraContributions, limit: model.limits.ira,
-                            eligible: !model.inputs.isNonDeductibleIRA && (model.result?.iraDeductionInfo.isFullyDeductible ?? false)
+                            eligible: model.hasCompensation && !model.inputs.isNonDeductibleIRA
+                                && (model.result?.iraDeductionInfo.isFullyDeductible ?? false)
                         )
                     )
                 }
@@ -238,7 +271,8 @@ struct InputFormView: View {
                             step: 50,
                             stops: model.bracketStops(
                                 current: model.inputs.spouseIraContributions, limit: model.limits.spouseIra,
-                                eligible: !model.inputs.isSpouseNonDeductibleIRA && (model.result?.spouseIraDeductionInfo?.isFullyDeductible ?? false)
+                                eligible: model.hasCompensation && !model.inputs.isSpouseNonDeductibleIRA
+                                    && (model.result?.spouseIraDeductionInfo?.isFullyDeductible ?? false)
                             )
                         )
                     }
@@ -396,4 +430,14 @@ struct InputFormView: View {
         }
         }
     }
+}
+
+/// What counts as retirement income and how it's taxed
+private func retirementIncomeFooter(_ status: FilingStatus) -> String {
+    var text = "Include pensions, annuities and traditional IRA or 401(k) withdrawals (RMDs too), not qualified Roth withdrawals. None of it owes payroll tax or SDI. Up to 85% of Social Security is taxed federally, depending on your other income, and California doesn't tax it. A 10% penalty on withdrawals before 59½ isn't included."
+    if status == .marriedJointly { text += " Enter both of you together." }
+    if status == .marriedSeparately {
+        text += " On a separate return this assumes you lived with your spouse at some point in the year. If you lived apart all year, less of it is taxed."
+    }
+    return text
 }

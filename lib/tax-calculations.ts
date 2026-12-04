@@ -2,7 +2,6 @@ import { type TaxYear, type FilingStatus } from './data';
 import {
     getTaxYearData,
     calculateStandardDeduction,
-    calculateMAGI,
     findTaxBracket,
     getBracketInfo
 } from './utils';
@@ -14,7 +13,8 @@ import {
     isCoveredByPlan,
     isSpouseCoveredByPlan,
     retirementSplit,
-    type AgeGroup
+    type AgeGroup,
+    type RetirementSplit
 } from './limits';
 
 export interface TaxInputs {
@@ -24,6 +24,14 @@ export interface TaxInputs {
     grossIncome: number;
     /** Joint returns: the part of grossIncome your spouse earns (each worker has their own Social Security wage base) */
     spouseWages: number;
+    /**
+     * Taxable pensions, annuities and traditional IRA/401(k) withdrawals (both spouses on a
+     * joint return). Taxed as income, but not wages: no payroll tax or SDI, and not compensation
+     * for an IRA or earned income for the child credit.
+     */
+    pensionIncome: number;
+    /** Social Security benefits for the year, SSA-1099 box 5 (both spouses on a joint return) */
+    socialSecurityBenefits: number;
     /** Age on December 31 of the tax year */
     ageGroup: AgeGroup;
     /** Spouse's age on December 31; joint returns only */
@@ -88,6 +96,8 @@ export interface PotentialSavings {
 interface TaxCore {
     magi: number;
     agi: number;
+    /** The part of Social Security benefits in AGI (up to 85%) */
+    taxableSocialSecurity: number;
     /** Traditional IRA deduction actually taken (you + spouse) */
     iraDeduction: number;
     iraDeductionInfo: IRADeductionInfo;
@@ -114,7 +124,12 @@ interface TaxCore {
 }
 
 export interface TaxCalculationResult extends Omit<TaxCore, 'bracket'> {
+    /** Wages */
     grossIncome: number;
+    pensionIncome: number;
+    socialSecurityBenefits: number;
+    /** Wages, pensions and all Social Security benefits, taxable or not */
+    totalIncome: number;
     retirementContributions: number;
     spouseRetirementContributions: number;
     iraContributions: number;
@@ -130,7 +145,7 @@ export interface TaxCalculationResult extends Omit<TaxCore, 'bracket'> {
     rothCatchUpContributions: number;
     /** Cash set aside from pay: retirement, IRA, HSA, premiums, FSA */
     totalContributions: number;
-    /** Income tax rate after all credits, as % of gross income */
+    /** Income tax rate after all credits, as % of total income */
     effectiveRate: number;
     /** Wages subject to payroll tax: gross minus cafeteria-plan items (HSA, premiums, FSA); 401(k) is still taxed */
     payrollWages: number;
@@ -143,7 +158,7 @@ export interface TaxCalculationResult extends Omit<TaxCore, 'bracket'> {
     stateIncomeTax: number;
     /** State payroll tax withheld from wages (California SDI) */
     statePayrollTax: number;
-    /** Gross income − federal and state income tax − payroll taxes − money set aside (retirement, IRA, HSA, premiums, FSA) */
+    /** Total income − federal and state income tax − payroll taxes − money set aside (retirement, IRA, HSA, premiums, FSA) */
     takeHomePay: number;
     bracketInfo: ReturnType<typeof getBracketInfo>;
     year: TaxYear;
@@ -200,9 +215,38 @@ function totalEducatorExpenses(inputs: TaxInputs): number {
     return inputs.educatorExpenses + (inputs.filingStatus === 'marriedJointly' ? inputs.spouseEducatorExpenses : 0);
 }
 
-/** Taxable compensation for IRA purposes: gross wages less pre-tax payroll deductions */
-export function iraCompensation(inputs: TaxInputs, magi: number): number {
-    return Math.max(0, magi + totalEducatorExpenses(inputs));
+/** Wages less pre-tax 401(k) and cafeteria-plan items (W-2 box 1) */
+function taxableWages(inputs: TaxInputs, retirement: RetirementSplit): number {
+    return Math.max(0, inputs.grossIncome - (retirement.preTax + retirement.spousePreTax) - inputs.hsaContributions -
+        inputs.healthInsurancePremiums - totalFsa(inputs));
+}
+
+/**
+ * Taxable compensation for IRA purposes: wages less pre-tax payroll deductions. Pensions and
+ * Social Security don't count.
+ */
+export function iraCompensation(inputs: TaxInputs): number {
+    return taxableWages(inputs, retirementSplit(inputs));
+}
+
+/**
+ * The part of Social Security benefits that's taxable (IRC §86, the Form 1040 Social Security
+ * Benefits Worksheet). `otherIncome` is income other than the benefits less adjustments, not
+ * counting the student loan interest deduction. Up to 50% of benefits is taxed once half the
+ * benefits plus other income passes $25,000 ($32,000 joint), and up to 85% past $34,000
+ * ($44,000 joint). These amounts aren't indexed. Married filing separately assumes the couple
+ * lived together at some point in the year, which leaves no base amount.
+ */
+export function taxableSocialSecurity(benefits: number, otherIncome: number, filingStatus: FilingStatus): number {
+    if (benefits <= 0) return 0;
+    const separate = filingStatus === 'marriedSeparately';
+    const isJoint = filingStatus === 'marriedJointly';
+    const base = separate ? 0 : isJoint ? 32000 : 25000;
+    const tier = separate ? 0 : isJoint ? 12000 : 9000;
+    const half = benefits / 2;
+    const over = Math.max(0, half + otherIncome - base);
+    const atHalf = Math.min(half, Math.min(over, tier) / 2);
+    return Math.min(atHalf + 0.85 * Math.max(0, over - tier), 0.85 * benefits);
 }
 
 /** Linear phase-out: 1 below start, 0 at or above end */
@@ -224,20 +268,20 @@ function computeTax(inputs: TaxInputs): TaxCore {
     // Catch-ups that have to be Roth don't lower taxable income
     const retirement = retirementSplit(inputs);
     const educatorExpenses = totalEducatorExpenses(inputs);
+    const benefits = inputs.socialSecurityBenefits;
 
-    // MAGI for IRA deductibility / Roth: before IRA and student loan deductions
-    const magi = calculateMAGI(
-        inputs.grossIncome,
-        retirement.preTax + retirement.spousePreTax,
-        inputs.hsaContributions,
-        inputs.healthInsurancePremiums,
-        totalFsa(inputs),
-        educatorExpenses
-    );
+    // Wages after pre-tax payroll deductions: the compensation IRA contributions are limited
+    // to, and the earned income for the refundable child credit. Pensions are neither.
+    const wages = taxableWages(inputs, retirement);
+    // Income other than Social Security, before the IRA and student loan deductions
+    const incomeBeforeBenefits = wages + inputs.pensionIncome - educatorExpenses;
 
-    // IRA contributions are limited to taxable compensation (wages after pre-tax
-    // payroll deductions); on a joint return the couple shares it
-    const compensation = iraCompensation(inputs, magi);
+    // MAGI for IRA deductibility / Roth: before the IRA and student loan deductions, with
+    // Social Security taxed as if there were no IRA deduction (Pub 590-A, Appendix B)
+    const magi = Math.max(0, incomeBeforeBenefits + taxableSocialSecurity(benefits, incomeBeforeBenefits, filingStatus));
+
+    // IRA contributions are limited to taxable compensation; on a joint return the couple shares it
+    const compensation = wages;
     const yourIraBasis = Math.min(inputs.iraContributions, compensation);
     const spouseIraBasis = Math.min(inputs.spouseIraContributions, Math.max(0, compensation - inputs.iraContributions));
 
@@ -271,17 +315,22 @@ function computeTax(inputs: TaxInputs): TaxCore {
     const spouseIraDeduction = inputs.isSpouseNonDeductibleIRA ? 0 : (spouseIraDeductionInfo?.deductibleAmount ?? 0);
     const iraDeduction = yourIraDeduction + spouseIraDeduction;
 
-    // Student loan interest: capped, phased out on MAGI after the IRA deduction,
+    // The IRA deduction lowers the income that decides how much Social Security is taxed;
+    // the student loan deduction doesn't (worksheet line 6)
+    const taxableBenefits = taxableSocialSecurity(benefits, incomeBeforeBenefits - iraDeduction, filingStatus);
+    const agiBeforeStudentLoan = incomeBeforeBenefits + taxableBenefits - iraDeduction;
+
+    // Student loan interest: capped, phased out on AGI before this deduction,
     // and not allowed for married filing separately
     let studentLoanDeduction = 0;
     if (filingStatus !== 'marriedSeparately' && inputs.studentLoanInterest > 0) {
         const range = isJoint ? yearData.studentLoanPhaseOut.joint : yearData.studentLoanPhaseOut.other;
         const capped = Math.min(inputs.studentLoanInterest, yearData.studentLoanInterestLimit);
-        const fraction = phaseOutFraction(magi - iraDeduction, range.phaseOutStart, range.phaseOutEnd);
+        const fraction = phaseOutFraction(agiBeforeStudentLoan, range.phaseOutStart, range.phaseOutEnd);
         studentLoanDeduction = Math.round(capped * fraction * 100) / 100;
     }
 
-    const agi = Math.max(0, magi - iraDeduction - studentLoanDeduction);
+    const agi = Math.max(0, agiBeforeStudentLoan - studentLoanDeduction);
 
     const standardDeduction = calculateStandardDeduction(
         filingStatus,
@@ -342,7 +391,7 @@ function computeTax(inputs: TaxInputs): TaxCore {
     // 401(k) and cafeteria-plan deductions). The 3+ children alternative needs the
     // Earned Income Credit, which isn't modeled, so only the 15% method is used.
     const refundable = yearData.refundableChildCredit;
-    const earnedIncome = magi + educatorExpenses;
+    const earnedIncome = wages;
     const refundableChildCredit = Math.max(0, Math.min(
         allowedCredit - dependentCredit,
         Math.max(0, inputs.numChildren) * refundable.maxPerChild,
@@ -353,6 +402,7 @@ function computeTax(inputs: TaxInputs): TaxCore {
     return {
         magi,
         agi,
+        taxableSocialSecurity: taxableBenefits,
         iraDeduction,
         iraDeductionInfo,
         spouseIraDeductionInfo,
@@ -380,7 +430,7 @@ function totalIncomeTax(inputs: TaxInputs, core: TaxCore): number {
 }
 
 function stateTaxFor(inputs: TaxInputs, core: TaxCore): StateTaxResult | null {
-    return calculateStateTax(inputs, core.agi, calculatePayrollTax(inputs).payrollWages);
+    return calculateStateTax(inputs, core.agi, calculatePayrollTax(inputs).payrollWages, core.taxableSocialSecurity);
 }
 
 /**
@@ -453,17 +503,23 @@ export function calculateTax(inputs: TaxInputs): TaxCalculationResult {
     const spouseIraLimit = limits.spouseIra;
 
     const payroll = calculatePayrollTax(inputs);
-    const stateTax = calculateStateTax(inputs, core.agi, payroll.payrollWages);
+    const stateTax = calculateStateTax(inputs, core.agi, payroll.payrollWages, core.taxableSocialSecurity);
     const stateIncomeTax = stateTax?.incomeTax ?? 0;
     const statePayrollTax = stateTax?.disabilityInsurance ?? 0;
+    const totalIncome = inputs.grossIncome + inputs.pensionIncome + inputs.socialSecurityBenefits;
 
-    const maxAdditional401k = Math.max(0, retirementLimit - inputs.retirementContributions);
+    // A 401(k) comes out of your own pay
+    const yourWages = inputs.grossIncome - (isJoint ? inputs.spouseWages : 0);
+    const maxAdditional401k = yourWages > 0 ? Math.max(0, retirementLimit - inputs.retirementContributions) : 0;
     const maxAdditionalIRA = Math.max(0, iraLimit - inputs.iraContributions);
     const maxAdditionalSpouseIRA = isJoint ? Math.max(0, spouseIraLimit - spouseIraContributions) : 0;
 
     return {
         ...core,
         grossIncome: inputs.grossIncome,
+        pensionIncome: inputs.pensionIncome,
+        socialSecurityBenefits: inputs.socialSecurityBenefits,
+        totalIncome,
         retirementContributions: inputs.retirementContributions,
         spouseRetirementContributions,
         iraContributions: inputs.iraContributions,
@@ -476,12 +532,12 @@ export function calculateTax(inputs: TaxInputs): TaxCalculationResult {
         totalDeductions,
         rothCatchUpContributions: retirement.roth,
         totalContributions,
-        effectiveRate: inputs.grossIncome > 0 ? (core.netIncomeTax / inputs.grossIncome) * 100 : 0,
+        effectiveRate: totalIncome > 0 ? (core.netIncomeTax / totalIncome) * 100 : 0,
         ...payroll,
         stateTax,
         stateIncomeTax,
         statePayrollTax,
-        takeHomePay: inputs.grossIncome - core.netIncomeTax - payroll.payrollTax - totalContributions -
+        takeHomePay: totalIncome - core.netIncomeTax - payroll.payrollTax - totalContributions -
             stateIncomeTax - statePayrollTax,
         bracketInfo: getBracketInfo(bracket),
         year,

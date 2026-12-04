@@ -167,6 +167,8 @@ export function normalizeInputs(original: TaxInputs): TaxInputs {
     i.educatorExpenses = clamp(i.educatorExpenses, limits.educator);
     i.spouseEducatorExpenses = clamp(i.spouseEducatorExpenses, limits.educator);
     i.studentLoanInterest = Math.max(0, i.studentLoanInterest);
+    i.pensionIncome = Math.max(0, i.pensionIncome);
+    i.socialSecurityBenefits = Math.max(0, i.socialSecurityBenefits);
     i.spouseWages = clamp(i.spouseWages, i.grossIncome);
     // Tips and overtime are part of wages, so together they can't exceed them
     i.qualifiedTips = clamp(i.qualifiedTips, i.grossIncome);
