@@ -80,7 +80,7 @@ calculator,income,salary,paycheck,federal,california,IRA,Roth,401k,bracket,deduc
 - **Support URL:** https://joshrod209.github.io/Tax-Calculator/
 - **Marketing URL:** leave blank, or use the support URL
 - **Copyright:** 2026 followed by your name as the seller
-- **Screenshots:** iPhone 6.9" Display, the five files in `Screenshots/iPhone 6.9`, in numbered order. App Store Connect scales them for smaller iPhones.
+- **Screenshots:** on the version page, open the App Previews and Screenshots tab (it only shows in a wide window) and pick "iPhone with Dynamic Island". If that slot asks for 6.1"/6.3" sizes, upload the five files in `Screenshots/iPhone 6.3` (1206 × 2622). If it asks for 6.9", use `Screenshots/iPhone 6.9` (1320 × 2868). Upload them in numbered order. Don't drop them in the Header or Search Results boxes: those take wide banners.
 - **Build:** 1.0 (1). Pick 1.0 (2) instead once it's built with the iOS 27 SDK.
 
 ## App Review Information
