@@ -28,6 +28,8 @@ xcodebuild -project TaxCalculator.xcodeproj -scheme TaxCalculator \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
 ```
 
+Before each archive for TestFlight or the App Store, run `./scripts/set-build-number.sh`. It sets the build number to the local date and time (`YYYYMMDDHHMM`) in both `project.yml` and the project file, so every upload sorts above the last one. It refuses a number that isn't higher than the current one.
+
 Debug builds accept two launch arguments that make screenshots reproducible:
 
 ```bash

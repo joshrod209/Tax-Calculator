@@ -33,12 +33,12 @@ Estimate tax and take-home pay
 
 ### Promotional text [170]
 ```text
-Updated for the 2025 tax law: the new tips and overtime deductions, the $6,000 senior deduction and the car loan interest deduction. Plan for 2025, 2026 and 2027.
+See your 2026 tax before you file, then plan ahead for 2027. Covers the deductions for tips, overtime, car loan interest and people 65 and older.
 ```
 
 ### Description [4000]
 ```text
-Tax Forecaster shows what you'll owe and what you'll take home, before you file.
+Tax Forecaster shows what you'll owe and what you'll take home. Check your 2026 tax before you file, then switch to 2027 and plan the year ahead.
 
 Enter your wages, filing status and a few deductions, and the estimate updates as you go: federal income tax, Social Security and Medicare, plus California income tax and SDI if you choose California.
 
@@ -53,15 +53,15 @@ SAVE ON TAXES
 • 401(k) and 403(b) limits for your age, including the larger catch-up at 60 to 63 and the Roth catch-up rule for higher earners
 • Ways to lower your tax, with the savings for each
 
-UPDATED FOR THE 2025 TAX LAW
-• The new deductions for tips and overtime pay
+NEWER DEDUCTIONS AND CREDITS
+• The deductions for tips and overtime pay
 • The $6,000 senior deduction at 65 and older
 • The car loan interest deduction
-• Cash gifts to charity for people who take the standard deduction, starting in 2026
-• The $2,200 child tax credit
+• Cash gifts to charity for people who take the standard deduction, new for 2026
+• The child tax credit: $2,200 per child for 2026, $2,300 for 2027
 
 FITS YOUR SITUATION
-• Tax years 2025, 2026 and 2027
+• Tax years 2026 and 2027, plus 2025 if you need to look back
 • Single, married filing jointly, married filing separately and head of household
 • Pensions, IRA withdrawals and Social Security benefits
 • HSA, FSA, health insurance premiums, student loan interest and educator expenses
@@ -69,7 +69,7 @@ FITS YOUR SITUATION
 PRIVATE BY DESIGN
 No account, no ads and no tracking. Everything you enter stays on your iPhone, and the app works offline.
 
-Tax Forecaster gives estimates from published IRS and California FTB figures. It doesn't count itemized deductions, child care credits, the Earned Income Credit, or investment and self-employment income. It isn't tax advice, so check with a tax professional before acting on the results.
+Tax Forecaster gives estimates from published IRS and California FTB figures. California hasn't published its 2027 tax brackets yet, so 2027 California estimates use the 2026 brackets. The app doesn't count itemized deductions, child care credits, the Earned Income Credit, or investment and self-employment income. It isn't tax advice, so check with a tax professional before acting on the results.
 ```
 
 ### Keywords [100]
