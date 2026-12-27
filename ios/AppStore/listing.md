@@ -29,7 +29,7 @@ Estimate tax and take-home pay
 - **Data collection:** "No, we do not collect data from this app." The App Store label will read "Data Not Collected".
 - **Privacy Policy URL:** https://joshrod209.github.io/Tax-Calculator/privacy.html
 
-## Version 1.0
+## Version 1.1
 
 ### Promotional text [170]
 ```text
@@ -72,6 +72,11 @@ No account, no ads and no tracking. Everything you enter stays on your iPhone, a
 Tax Forecaster gives estimates from published IRS and California FTB figures. California hasn't published its 2027 tax brackets yet, so 2027 California estimates use the 2026 brackets. The app doesn't count itemized deductions, child care credits, the Earned Income Credit, or investment and self-employment income. It isn't tax advice, so check with a tax professional before acting on the results.
 ```
 
+### What's New in This Version [4000]
+```text
+Tax Forecaster now remembers your entries, so your numbers are there when you come back. They're saved only on your iPhone, and Reset All Fields clears them.
+```
+
 ### Keywords [100]
 ```text
 calculator,income,salary,paycheck,federal,california,IRA,Roth,401k,bracket,deduction,retirement,HSA
@@ -81,7 +86,7 @@ calculator,income,salary,paycheck,federal,california,IRA,Roth,401k,bracket,deduc
 - **Marketing URL:** leave blank, or use the support URL
 - **Copyright:** 2026 followed by your name as the seller
 - **Screenshots:** on the version page, open the App Previews and Screenshots tab (it only shows in a wide window) and pick "iPhone with Dynamic Island". If that slot asks for 6.1"/6.3" sizes, upload the five files in `Screenshots/iPhone 6.3` (1206 × 2622). If it asks for 6.9", use `Screenshots/iPhone 6.9` (1320 × 2868). Upload them in numbered order. Don't drop them in the Header or Search Results boxes: those take wide banners.
-- **Build:** 1.0 (1). Pick 1.0 (2) instead once it's built with the iOS 27 SDK.
+- **Build:** version 1.1. Run `ios/scripts/set-build-number.sh` right before archiving, then pick that build here once TestFlight shows it as processed.
 
 ## App Review Information
 

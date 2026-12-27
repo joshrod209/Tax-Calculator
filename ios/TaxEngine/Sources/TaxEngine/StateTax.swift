@@ -77,8 +77,7 @@ func californiaData(_ year: TaxYear) -> CaliforniaYearData {
             standardDeductionJoint: 11800,
             personalExemptionCredit: 158,
             dependentExemptionCredit: 491,
-            // FTB publishes these in late December; until then, the 2025 amounts indexed by the
-            // 3.4% California CPI, rounded, which is how FTB derives them.
+            // Final: FTB memo "Indexing, Personal Income Tax Law, 2026 Tax Year" (Sept 3, 2026), page 4
             exemptionPhaseOut: FilingStatusValues(single: 260778, headOfHousehold: 391173, marriedJointly: 521561, marriedSeparately: 260778),
             rentersSingle: .init(amount: 60, agiLimit: 55830),
             rentersJoint: .init(amount: 120, agiLimit: 111660),

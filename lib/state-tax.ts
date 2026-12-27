@@ -45,9 +45,7 @@ export const CALIFORNIA_DATA = {
         standardDeduction: { single: 5900, joint: 11800 },
         personalExemptionCredit: 158,
         dependentExemptionCredit: 491,
-        // FTB publishes these in late December. Until then: the 2025 amounts indexed by the
-        // 3.4% California CPI, rounded, which is how FTB derives them (the 2025 amounts are the
-        // 2024 ones × 1.030, rounded).
+        // Final: FTB memo "Indexing, Personal Income Tax Law, 2026 Tax Year" (Sept 3, 2026), page 4
         exemptionPhaseOut: { single: 260778, marriedJointly: 521561, headOfHousehold: 391173, marriedSeparately: 260778 },
         rentersCredit: { single: { amount: 60, agiLimit: 55830 }, joint: { amount: 120, agiLimit: 111660 } },
         sdiRate: 0.013

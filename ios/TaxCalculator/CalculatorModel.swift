@@ -64,7 +64,12 @@ final class CalculatorModel {
         return californiaBracketBreakdown(year: inputs.year, filingStatus: inputs.filingStatus, taxable: ca.taxableIncome)
     }
 
-    init() {
+    /// Where entries are kept between launches; nil keeps nothing (previews, screenshot launches)
+    @ObservationIgnored private var store: InputStore?
+
+    init(store: InputStore? = nil) {
+        self.store = store
+        if let saved = store?.load() { inputs = saved }
         #if DEBUG
         // For reproducible screenshots: launch with `-prefillInputs '{"year":2026,...}'`
         // (same JSON shape as fixtures/tax-cases.json inputs)
@@ -73,12 +78,20 @@ final class CalculatorModel {
         if let flag = args.firstIndex(of: "-prefillInputs"), flag + 1 < args.count,
            let decoded = try? JSONDecoder().decode(TaxInputs.self, from: Data(args[flag + 1].utf8)) {
             inputs = decoded.normalized()
+            self.store = nil
         }
         #endif
         recalculate()
     }
 
-    func reset() { inputs = TaxInputs() }
+    /// Called when the app leaves the screen. A failed save only costs retyping, so it isn't reported.
+    func save() { try? store?.save(inputs) }
+
+    /// Clears the form and the saved copy right away
+    func reset() {
+        inputs = TaxInputs()
+        save()
+    }
 
     private func recalculate() {
         guard inputs.grossIncome + inputs.pensionIncome + inputs.socialSecurityBenefits > 0 else {
