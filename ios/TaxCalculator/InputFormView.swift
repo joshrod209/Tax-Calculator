@@ -413,7 +413,7 @@ struct InputFormView: View {
                 Button("Reset All Fields", role: .destructive) { keypad.dismiss(); model.reset() }
                     .foregroundStyle(Color.negative)
             } footer: {
-                Text("Estimates federal\(model.inputs.state == .CA ? " and California" : "") income tax and payroll tax, using IRS\(model.inputs.state == .CA ? " and FTB" : "") figures for \(String(year.rawValue)). Not tax advice.")
+                Text("Your entries are saved only on this iPhone. Estimates federal\(model.inputs.state == .CA ? " and California" : "") income tax and payroll tax, using IRS\(model.inputs.state == .CA ? " and FTB" : "") figures for \(String(year.rawValue)). Not tax advice.")
             }
             .listRowBackground(Color.glowCell)
             .listRowSeparatorTint(Color.glowLine)
